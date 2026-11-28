@@ -1,5 +1,6 @@
 import '../ui/adaptive_layout.dart';
 import 'dart:async';
+import '../services/exam_recovery_service.dart';
 
 import 'package:flutter/material.dart';
 
@@ -31,6 +32,9 @@ class _TeacherExamMonitoringScreenState
   StreamSubscription<List<ExamAlertItem>>? _alertSub;
   Timer? _pollTimer;
   bool _loading = true;
+  bool _refreshing = false;
+  List<Map<String, dynamic>> _interruptions = [];
+  String? _interruptionError;
 
   final _seenAlertIds = <String>{};
   var _alertsInitialized = false;
@@ -150,7 +154,18 @@ class _TeacherExamMonitoringScreenState
   }
 
   Future<void> _refresh() async {
+    if (_refreshing) return;
+    _refreshing = true;
     try {
+      try {
+        _interruptions = await ExamRecoveryService.instance.teacherIncidents(
+          widget.session.id,
+        );
+        _interruptionError = null;
+      } catch (_) {
+        _interruptionError =
+            'Interruption data unavailable. Reconnect and sign in to exams, then refresh.';
+      }
       final rows = await _exam.getExamAttemptMonitorRows(widget.session.id);
       if (!mounted) return;
       setState(() {
@@ -159,6 +174,8 @@ class _TeacherExamMonitoringScreenState
       });
     } catch (e) {
       if (mounted) setState(() => _loading = false);
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -167,6 +184,39 @@ class _TeacherExamMonitoringScreenState
     _pollTimer?.cancel();
     _alertSub?.cancel();
     super.dispose();
+  }
+
+  String _interruptionText(Map<String, dynamic> event) {
+    final start = DateTime.tryParse(event['observed_at'] as String? ?? '');
+    final end = DateTime.tryParse(event['observed_return_at'] as String? ?? '');
+    final received = DateTime.tryParse(event['received_at'] as String? ?? '');
+    if (start == null) return 'The app interruption was recorded.';
+    final details = <String>[
+      'Left the exam app at ${_fmtDateTime(start)}',
+      if (end == null)
+        'Return time has not been recorded yet'
+      else
+        'Returned after ${_formatDuration(end.difference(start))}',
+      if (received != null) 'Synced at ${_fmtDateTime(received)}',
+    ];
+    return details.join(' | ');
+  }
+
+  String _fmtDateTime(DateTime dt) {
+    final local = dt.toLocal();
+    final date =
+        '${local.year}-${local.month.toString().padLeft(2, '0')}-'
+        '${local.day.toString().padLeft(2, '0')}';
+    return '$date ${_fmtTime(local)}';
+  }
+
+  String _formatDuration(Duration duration) {
+    final seconds = duration.inSeconds.clamp(0, 24 * 60 * 60);
+    if (seconds < 60) return '$seconds sec';
+    final minutes = seconds ~/ 60;
+    final remainingSeconds = seconds % 60;
+    if (minutes < 60) return '$minutes min $remainingSeconds sec';
+    return '${minutes ~/ 60} hr ${minutes % 60} min';
   }
 
   String _fmtTime(DateTime dt) {
@@ -196,6 +246,12 @@ class _TeacherExamMonitoringScreenState
   Widget build(BuildContext context) {
     final hPad = AppBreakpoints.horizontalPadding(context);
     final latestLive = _liveAlertFeed.isNotEmpty ? _liveAlertFeed.first : null;
+    final interruptionGroups = <String, List<Map<String, dynamic>>>{};
+    for (final event in _interruptions) {
+      final key =
+          '${event['student_id'] ?? event['student_name'] ?? 'unknown'}';
+      interruptionGroups.putIfAbsent(key, () => []).add(event);
+    }
 
     return Theme(
       data: ExamUi.teacherThemeOverlay(Theme.of(context)),
@@ -222,6 +278,60 @@ class _TeacherExamMonitoringScreenState
               physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 32),
               children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Student app interruptions',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Review when students leave ProXamity during the exam and whether they returned.',
+                        ),
+                        if (_interruptionError != null)
+                          Text(_interruptionError!),
+                        if (_interruptions.isEmpty &&
+                            _interruptionError == null)
+                          const Text('No interruptions recorded.'),
+                        for (final group in interruptionGroups.values)
+                          Card(
+                            margin: const EdgeInsets.only(top: 8),
+                            color: TeacherAttendanceUi.anomalyRed.withValues(
+                              alpha: 0.08,
+                            ),
+                            child: ExpansionTile(
+                              leading: const CircleAvatar(
+                                backgroundColor: Color(0x22EF5350),
+                                child: Icon(
+                                  Icons.open_in_new_rounded,
+                                  color: TeacherAttendanceUi.anomalyRed,
+                                ),
+                              ),
+                              title: Text(
+                                '${group.first['student_name'] ?? 'Student'}',
+                              ),
+                              subtitle: Text(
+                                '${group.length} app interruption${group.length == 1 ? '' : 's'} recorded',
+                              ),
+                              children: [
+                                for (final event in group)
+                                  ListTile(
+                                    dense: true,
+                                    leading: const Icon(Icons.history_rounded),
+                                    title: const Text('Left ProXamity'),
+                                    subtitle: Text(_interruptionText(event)),
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(14),

@@ -1,3 +1,4 @@
+import 'exam_access_dialog.dart';
 import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
@@ -45,6 +46,14 @@ class _ExamRankingsScreenState extends State<ExamRankingsScreen> {
   }
 
   Future<void> _deleteExamSession() async {
+    if (!await ensureExamAccess(
+          context,
+          role: 'teacher',
+          actorId: widget.offering.teacherId,
+        ) ||
+        !mounted) {
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -139,6 +148,14 @@ class _ExamRankingsScreenState extends State<ExamRankingsScreen> {
     );
     if (ok != true || !mounted) return;
     try {
+      if (!await ensureExamAccess(
+            context,
+            role: 'teacher',
+            actorId: widget.offering.teacherId,
+          ) ||
+          !mounted) {
+        return;
+      }
       await _exam.clearAllExamRankingsForOffering(widget.offering.id);
       if (!mounted) return;
       await _load();

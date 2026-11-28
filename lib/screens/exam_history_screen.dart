@@ -1,3 +1,4 @@
+import 'exam_access_dialog.dart';
 import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
@@ -32,6 +33,14 @@ class _ExamHistoryScreenState extends State<ExamHistoryScreen> {
   }
 
   Future<void> _clearHistory() async {
+    if (!await ensureExamAccess(
+          context,
+          role: 'student',
+          actorId: widget.studentId,
+        ) ||
+        !mounted) {
+      return;
+    }
     final themed = ExamUi.studentThemeOverlay(Theme.of(context));
     final ok = await showDialog<bool>(
       context: context,

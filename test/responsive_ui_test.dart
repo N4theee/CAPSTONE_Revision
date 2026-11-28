@@ -96,7 +96,7 @@ void main() {
     }
     await Supabase.initialize(
       url: 'https://ui-test.invalid',
-      anonKey: 'test-only',
+      anonKey: 'unit-test-key',
       httpClient: MockClient((request) async => fakeResponse(request)),
       authOptions: const FlutterAuthClientOptions(
         autoRefreshToken: false,
@@ -143,7 +143,8 @@ void main() {
       studentName: longName,
       offering: offering,
     ),
-    'exam sessions': () => const TeacherExamSessionsScreen(
+    'exam sessions': () => TeacherExamSessionsScreen(
+      prepareBeacon: (_, _) async {},
       teacherName: longName,
       offering: offering,
     ),

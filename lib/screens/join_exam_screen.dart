@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 
 import '../config.dart';
 import '../services/ble_service.dart';
+import '../services/exam_recovery_service.dart';
 import '../services/supabase_service.dart';
 import '../ui/exam_ui.dart';
 import '../ui/responsive.dart';
 import '../ui/student_attendance_ui.dart';
 import 'student_exam_monitoring_screen.dart';
+import 'exam_access_dialog.dart';
 
 enum _JoinLoadState {
   idle,
@@ -114,7 +116,10 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
       }
       if (!mounted) return;
       setState(() => _loadState = _JoinLoadState.idle);
-      _navigateToMonitor(session: liveSession ?? session, attempt: attempt);
+      await _navigateToMonitor(
+        session: liveSession ?? session,
+        attempt: attempt,
+      );
       throw _ResumeExistingAttempt();
     }
   }
@@ -169,7 +174,7 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
       _loadState = _JoinLoadState.proximityPassed;
       _statusLine = null;
     });
-    _navigateToMonitor(session: session, attempt: attempt);
+    await _navigateToMonitor(session: session, attempt: attempt);
   }
 
   void showRetryState() {
@@ -182,6 +187,14 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
   }
 
   Future<void> _joinExam() async {
+    if (!await ensureExamAccess(
+          context,
+          role: 'student',
+          actorId: widget.studentId,
+        ) ||
+        !mounted) {
+      return;
+    }
     if (_busy) return;
 
     setState(() {
@@ -264,10 +277,23 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
     }
   }
 
-  void _navigateToMonitor({
+  Future<void> _navigateToMonitor({
     required ExamSession session,
     required ExamAttempt attempt,
-  }) {
+  }) async {
+    try {
+      await ExamRecoveryService.instance.saveProgress(
+        widget.studentId,
+        attempt.id,
+        const <String, String>{},
+        0,
+        sessionId: session.id,
+        status: attempt.status,
+      );
+    } catch (e) {
+      debugPrint('[exam] could not save restart checkpoint: $e');
+    }
+    if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(

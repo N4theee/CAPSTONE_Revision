@@ -1,3 +1,4 @@
+import 'package:ble_attendance/services/exam_access_service.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -14,17 +15,18 @@ import 'package:ble_attendance/screens/admin_class_form.dart';
 import 'package:ble_attendance/services/admin_data_service.dart';
 import 'package:ble_attendance/services/supabase_service.dart';
 
+// Fictional, deterministic fixtures for widget tests only; no school records are loaded.
 final _student = {
   'id': 'student-1',
-  'full_name': 'Juan Dela Cruz',
-  'student_number': '2026-001',
-  'email': 'juan',
+  'full_name': 'Riley Sample',
+  'student_number': 'SAMPLE-0001',
+  'email': 'student.sample',
   'created_at': '2026-10-02T09:00:00Z',
 };
 final _teacher = {
   'id': 'teacher-1',
-  'full_name': 'Nathan Orias',
-  'email': 'nathan',
+  'full_name': 'Casey Sample',
+  'email': 'teacher.sample',
   'max_students': 45,
   'created_at': '2026-10-01T09:00:00Z',
 };
@@ -34,15 +36,15 @@ final _class = {
   'subject_id': 'subject-1',
   'section_id': 'section-1',
   'beacon_uuid': '12345678-1234-1234-1234-123456789012',
-  'beacon_name': 'IT401',
+  'beacon_name': 'TEST-101',
   'is_active': true,
   'created_at': '2026-10-01T09:00:00Z',
   'subjects': {
-    'subject_code': 'IT401',
-    'subject_title': 'Application Development',
+    'subject_code': 'TEST-101',
+    'subject_title': 'Sample Subject',
   },
-  'sections': {'section_name': 'BSIT 4A'},
-  'teachers': {'full_name': 'Nathan Orias'},
+  'sections': {'section_name': 'Sample Section A'},
+  'teachers': {'full_name': 'Casey Sample'},
 };
 final _exam = {
   'id': 'exam-1',
@@ -53,7 +55,7 @@ final _exam = {
   'subject_offering_id': 'class-1',
   'created_at': '2026-10-02T09:00:00Z',
   'subject_offerings': _class,
-  'teachers': {'full_name': 'Nathan Orias'},
+  'teachers': {'full_name': 'Casey Sample'},
 };
 final _enrollment = {
   'id': 'enroll-1',
@@ -100,8 +102,8 @@ final _schoolSection = {
   'grade': 11,
   'program': 'ICT',
   'capacity': 45,
-  'sections': {'section_name': 'ICT 11-A (2026-2027)'},
-  'teachers': {'full_name': 'Nathan Orias'},
+  'sections': {'section_name': 'Sample Section D (2026-2027)'},
+  'teachers': {'full_name': 'Casey Sample'},
   'school_section_placements': [
     {'count': 1},
   ],
@@ -121,6 +123,11 @@ void main() {
   final requests = <http.Request>[];
   bool fail = false, duplicateClass = false;
   setUpAll(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+          (call) async => null,
+        );
     SharedPreferences.setMockInitialValues({});
     await (FontLoader('Preview')..addFont(
           Future.value(
@@ -163,6 +170,16 @@ void main() {
         }
         final path = request.url.path.split('/').last;
         dynamic data = switch (path) {
+          'exam_access_sign_in' => {
+            'token': 'admin-token',
+            'actor_id': 'admin-1',
+            'role': 'admin',
+            'expires_at': DateTime.now()
+                .add(const Duration(hours: 8))
+                .toIso8601String(),
+          },
+          'exam_delete_session' => null,
+          'exam_review_keys' => {'q1': 'c1'},
           'school_sections' => [_schoolSection],
           'school_section_terms' => [_schoolTerm],
           'school_section_placements' => [
@@ -186,8 +203,8 @@ void main() {
               'subject_id': 'subject-1',
               'semester': 1,
               'subjects': {
-                'subject_title': 'Application Development',
-                'subject_code': 'IT401',
+                'subject_title': 'Sample Subject',
+                'subject_code': 'TEST-101',
               },
             },
           ],
@@ -213,15 +230,15 @@ void main() {
           'subjects' => [
             {
               'id': 'subject-1',
-              'subject_code': 'IT401',
-              'subject_title': 'Application Development',
+              'subject_code': 'TEST-101',
+              'subject_title': 'Sample Subject',
               'created_at': '2026-10-01T09:00:00Z',
             },
           ],
           'sections' => [
             {
               'id': 'section-1',
-              'section_name': 'BSIT 4A',
+              'section_name': 'Sample Section A',
               'created_at': '2026-10-01T09:00:00Z',
             },
           ],
@@ -274,9 +291,9 @@ void main() {
           ],
           'admin_dashboard_summary' => {
             'enrollment_sections': [
-              {'label': 'BSIT 4A', 'value': 35},
-              {'label': 'BSIT 4B', 'value': 40},
-              {'label': 'STEM 12A', 'value': 42},
+              {'label': 'Sample Section A', 'value': 35},
+              {'label': 'Sample Section B', 'value': 40},
+              {'label': 'Sample Section C', 'value': 42},
             ],
             'exam_statuses': [
               {'label': 'ended', 'value': 14},
@@ -290,7 +307,7 @@ void main() {
             'activity': [
               {
                 'title': 'Student enrolled',
-                'detail': 'Juan Dela Cruz → IT401',
+                'detail': 'Riley Sample → TEST-101',
                 'event_at': '2026-10-02T09:00:00Z',
                 'destination': 'enrollments',
               },
@@ -299,13 +316,13 @@ void main() {
           'get_admin_enrollments' => [
             {
               'student_id': 'student-1',
-              'student_name': 'Juan Dela Cruz',
+              'student_name': 'Riley Sample',
               'offering_id': 'class-1',
               'teacher_id': 'teacher-1',
-              'teacher_name': 'Nathan Orias',
-              'subject_code': 'IT401',
-              'subject_title': 'Application Development',
-              'section': 'BSIT 4A',
+              'teacher_name': 'Casey Sample',
+              'subject_code': 'TEST-101',
+              'subject_title': 'Sample Subject',
+              'section': 'Sample Section A',
             },
           ],
           'admin_create_teacher_account' => 'teacher-2',
@@ -330,10 +347,15 @@ void main() {
       }),
     );
   });
-  setUp(() {
-    requests.clear();
+  setUp(() async {
     fail = false;
     duplicateClass = false;
+    await ExamAccessService().signIn(
+      role: 'admin',
+      username: 'admin',
+      password: 'unit-test-password',
+    );
+    requests.clear();
   });
   tearDownAll(() async => Supabase.instance.dispose());
 
@@ -363,7 +385,7 @@ void main() {
             user: AppUser(
               role: 'admin',
               linkedId: 'admin-1',
-              fullName: 'Nathan Orias',
+              fullName: 'Casey Sample',
               username: 'admin',
             ),
           ),
@@ -404,7 +426,7 @@ void main() {
     tester,
   ) async {
     await mount(tester);
-    expect(find.text('Good day, Nathan!'), findsOneWidget);
+    expect(find.text('Good day, Casey!'), findsOneWidget);
     expect(find.text('Class Enrollments'), findsOneWidget);
     expect(find.text('Recent Exam Sessions'), findsOneWidget);
     expect(find.text('Create Teacher'), findsOneWidget);
@@ -481,16 +503,16 @@ void main() {
       ),
       isTrue,
     );
-    await tester.tap(find.text('ICT 11-A (2026-2027)').first);
+    await tester.tap(find.text('Sample Section D (2026-2027)').first);
     await tester.pumpAndSettle();
-    expect(find.text('Juan Dela Cruz'), findsOneWidget);
+    expect(find.text('Riley Sample'), findsOneWidget);
     expect(find.text('Enroll students / enroll next semester'), findsNothing);
     await tester.tap(find.text('Subjects & Teachers'));
     await tester.pumpAndSettle();
     expect(find.text('Set up semester'), findsNothing);
     expect(find.text('Make semester ready'), findsNothing);
     expect(find.text('Close semester'), findsNothing);
-    expect(find.text('Handling teacher: Nathan Orias'), findsOneWidget);
+    expect(find.text('Handling teacher: Casey Sample'), findsOneWidget);
     expect(requests.any((r) => r.method != 'GET'), isFalse);
     await finish(tester);
   });
@@ -514,7 +536,7 @@ void main() {
   );
 
   testWidgets(
-    'confirmed exam deletion removes related records before the session',
+    'confirmed exam deletion uses the authenticated atomic server operation',
     (tester) async {
       await mount(tester);
       await navigate(tester, 'Exams');
@@ -523,21 +545,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Delete exam'));
       await tester.pumpAndSettle();
-      final deletes = requests.where((r) => r.method == 'DELETE').toList();
-      expect(
-        deletes.map((r) => r.url.path.split('/').last),
-        containsAllInOrder([
-          'exam_answers',
-          'exam_choices',
-          'exam_questions',
-          'exam_rankings',
-          'exam_proximity_logs',
-          'exam_alerts',
-          'exam_attempts',
-          'exam_sessions',
-        ]),
+      final command = requests.singleWhere(
+        (r) => r.url.path.endsWith('/exam_delete_session'),
       );
-      expect(deletes.last.url.queryParameters['id'], 'eq.exam-1');
+      expect(jsonDecode(command.body)['p_session_id'], 'exam-1');
+      expect(requests.any((r) => r.method == 'DELETE'), isFalse);
       expect(find.text('Exam deleted.'), findsOneWidget);
       await finish(tester);
     },
@@ -550,9 +562,9 @@ void main() {
       await navigate(tester, 'Enrollments');
       expect(find.textContaining('1/45 seats'), findsOneWidget);
       requests.clear();
-      await tester.tap(find.text('ICT 11-A (2026-2027)').first);
+      await tester.tap(find.text('Sample Section D (2026-2027)').first);
       await tester.pumpAndSettle();
-      expect(find.text('Juan Dela Cruz'), findsOneWidget);
+      expect(find.text('Riley Sample'), findsOneWidget);
       expect(
         requests.any(
           (r) =>
@@ -564,7 +576,7 @@ void main() {
       );
       await tester.tap(find.text('Subjects & Teachers'));
       await tester.pumpAndSettle();
-      expect(find.text('Application Development'), findsOneWidget);
+      expect(find.text('Sample Subject'), findsOneWidget);
       expect(
         requests.any(
           (r) =>
@@ -584,8 +596,8 @@ void main() {
         await tester.tap(find.byTooltip('Toggle navigation'));
         await tester.pumpAndSettle();
         await navigate(tester, 'Enrollments');
-        await tester.ensureVisible(find.text('ICT 11-A (2026-2027)').first);
-        await tester.tap(find.text('ICT 11-A (2026-2027)').first);
+        await tester.ensureVisible(find.text('Sample Section D (2026-2027)').first);
+        await tester.tap(find.text('Sample Section D (2026-2027)').first);
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('Subjects & Teachers'));
         await tester.tap(find.text('Subjects & Teachers'));
@@ -684,7 +696,7 @@ void main() {
     final r = requests.single;
     expect(r.url.queryParameters['offset'], '50');
     expect(r.url.queryParameters['limit'], '25');
-    expect(r.url.queryParameters['select'], isNot(contains('password')));
+    expect(r.url.queryParameters['select'], isNot(contains('unit-test-password')));
   });
   testWidgets('failed data load offers retry', (tester) async {
     fail = true;
@@ -707,10 +719,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Subject Code (ex: IT401)'), findsNothing);
-    await choose(tester, 'Teacher', 'Nathan Orias ·');
-    await choose(tester, 'Subject', 'IT401 —');
-    await choose(tester, 'Section', 'BSIT 4A');
+    expect(find.text('Subject Code (ex: TEST-101)'), findsNothing);
+    await choose(tester, 'Teacher', 'Casey Sample ·');
+    await choose(tester, 'Subject', 'TEST-101 —');
+    await choose(tester, 'Section', 'Sample Section A');
     await tester.tap(
       find.descendant(
         of: find.byType(AdminClassForm),
@@ -724,8 +736,8 @@ void main() {
     final body = jsonDecode(request.body) as Map;
     expect(body['p_subject_id'], 'subject-1');
     expect(body['p_teacher_id'], 'teacher-1');
-    expect(body['p_section_name'], 'BSIT 4A');
-    expect(body['p_beacon_name'], 'IT401 · BSIT 4A');
+    expect(body['p_section_name'], 'Sample Section A');
+    expect(body['p_beacon_name'], 'TEST-101 · Sample Section A');
     expect(body['p_beacon_uuid'], matches(RegExp(r'^[0-9a-f-]{36}$')));
     expect(
       requests.any((r) => r.url.path.endsWith('/get_admin_enrollments')),
@@ -761,8 +773,8 @@ void main() {
       requests.any((r) => r.url.path.endsWith('/admin_create_class_section')),
       isFalse,
     );
-    await choose(tester, 'Teacher', 'Nathan Orias ·');
-    await choose(tester, 'Subject', 'IT401 —');
+    await choose(tester, 'Teacher', 'Casey Sample ·');
+    await choose(tester, 'Subject', 'TEST-101 —');
     await tester.tap(find.byType(SwitchListTile));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -772,7 +784,7 @@ void main() {
             matching: find.byType(TextField),
           )
           .first,
-      'BSIT 4B',
+      'Sample Section B',
     );
     await tester.tap(
       find.descendant(
@@ -784,7 +796,7 @@ void main() {
     final request = requests.singleWhere(
       (r) => r.url.path.endsWith('/admin_create_class_section'),
     );
-    expect(jsonDecode(request.body)['p_section_name'], 'BSIT 4B');
+    expect(jsonDecode(request.body)['p_section_name'], 'Sample Section B');
     await finish(tester);
   });
 
@@ -794,8 +806,8 @@ void main() {
       (tester) async {
         await mount(tester);
         await navigate(tester, pageTitle);
-        await choose(tester, 'Teacher', 'Nathan Orias ·');
-        await choose(tester, 'Subject', 'IT401 —');
+        await choose(tester, 'Teacher', 'Casey Sample ·');
+        await choose(tester, 'Subject', 'TEST-101 —');
         await choose(tester, 'Exam', 'Prelim Examination ·');
         final table = pageTitle == 'Question Bank'
             ? 'exam_sessions'
@@ -859,10 +871,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Select section'));
       await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('ICT 11-A (2026-2027)').last);
+      await tester.tap(find.textContaining('Sample Section D (2026-2027)').last);
       await tester.pumpAndSettle();
-      await choose(tester, 'Student (add to selection)', 'Juan Dela Cruz ·');
-      expect(find.text('Application Development'), findsOneWidget);
+      await choose(tester, 'Student (add to selection)', 'Riley Sample ·');
+      expect(find.text('Sample Subject'), findsOneWidget);
       await tester.ensureVisible(
         find.text('Confirm enrollment for 1 student(s)'),
       );
@@ -928,9 +940,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await choose(tester, 'Teacher', 'Nathan Orias ·');
-    await choose(tester, 'Subject', 'IT401 —');
-    await choose(tester, 'Section', 'BSIT 4A');
+    await choose(tester, 'Teacher', 'Casey Sample ·');
+    await choose(tester, 'Subject', 'TEST-101 —');
+    await choose(tester, 'Section', 'Sample Section A');
     duplicateClass = true;
     await tester.tap(
       find.descendant(

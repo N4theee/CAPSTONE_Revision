@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,20 +20,25 @@ void main() {
   final entry = {
     'id': 'reset-1',
     'student_id': 'student-1',
-    'student_name': 'Maria Santos',
-    'student_number': '2026-001',
+    'student_name': 'Jordan Sample',
+    'student_number': 'SAMPLE-0001',
     'admin_name': 'School Admin',
     'admin_username': 'admin',
     'action': 'reset_student_device',
     'reason': 'Broken phone',
-    'details': 'Approval letter 42',
+    'details': 'Synthetic test reference',
     'created_at': '2026-11-02T16:05:00Z',
     'devices': [
-      {'device_name': 'Old Android phone', 'device_uuid': 'phone-1'},
+      {'device_name': 'Test Android device', 'device_uuid': 'phone-1'},
     ],
   };
 
   setUpAll(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+          (call) async => null,
+        );
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
       url: 'https://device-test.invalid',
@@ -53,7 +59,7 @@ void main() {
           if (missing) {
             status = 404;
             data = {'code': 'PGRST202', 'message': 'Missing function'};
-          } else if (body['p_password'] != 'admin-test-password') {
+          } else if (body['p_password'] != 'unit-test-password') {
             status = 403;
             data = {
               'code': '42501',
@@ -86,9 +92,9 @@ void main() {
           data = [
             {
               'id': 'student-1',
-              'full_name': 'Maria Santos',
-              'email': 'maria',
-              'student_number': '2026-001',
+              'full_name': 'Jordan Sample',
+              'email': 'student.sample',
+              'student_number': 'SAMPLE-0001',
             },
           ];
         } else if (name == 'student_devices') {
@@ -97,7 +103,7 @@ void main() {
                   {
                     'id': 'device-1',
                     'device_uuid': 'phone-1',
-                    'device_name': 'Old Android phone',
+                    'device_name': 'Test Android device',
                     'registered_at': '2026-10-01T00:00:00Z',
                     'last_seen_at': '2026-11-02T00:00:00Z',
                   },
@@ -153,7 +159,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Select Student'));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Maria Santos ·').last);
+    await tester.tap(find.textContaining('Jordan Sample ·').last);
     await tester.pumpAndSettle();
   }
 
@@ -182,7 +188,7 @@ void main() {
     'reset requires a reason/password, reports wrong password and records success',
     (tester) async {
       await mount(tester);
-      expect(find.text('Old Android phone'), findsOneWidget);
+      expect(find.text('Test Android device'), findsOneWidget);
       await tester.tap(find.text('Reset a student’s device'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirm reset'));
@@ -190,14 +196,14 @@ void main() {
       expect(find.text('Choose a reason.'), findsOneWidget);
       expect(commands(), isEmpty);
       await reason(tester, 'Other');
-      await password(tester, 'admin-test-password');
+      await password(tester, 'unit-test-password');
       await tester.tap(find.text('Confirm reset'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Explain the other reason'), findsOneWidget);
       expect(commands(), isEmpty);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Explanation / approval reference'),
-        'Approval letter 42',
+        'Synthetic test reference',
       );
       await password(tester, 'wrong');
       await tester.tap(find.text('Confirm reset'));
@@ -206,14 +212,14 @@ void main() {
         find.text('Administrator credentials are required.'),
         findsOneWidget,
       );
-      await password(tester, 'admin-test-password');
+      await password(tester, 'unit-test-password');
       await tester.tap(find.text('Confirm reset'));
       await tester.pumpAndSettle();
       final body = jsonDecode(commands().last.body) as Map;
       expect(body['p_action'], 'reset_student_device');
       expect(body['p_student_id'], 'student-1');
       expect(body['p_reason'], 'Other');
-      expect(body['p_details'], 'Approval letter 42');
+      expect(body['p_details'], 'Synthetic test reference');
       expect(find.textContaining('By School Admin (admin)'), findsOneWidget);
       expect(find.text('Reason: Other'), findsOneWidget);
       final prefs = await SharedPreferences.getInstance();
@@ -235,7 +241,7 @@ void main() {
       await tester.tap(find.text('Release a device for another account'));
       await tester.pumpAndSettle();
       await reason(tester, 'Device reassignment');
-      await password(tester, 'admin-test-password');
+      await password(tester, 'unit-test-password');
       await tester.tap(find.text('Confirm reset'));
       await tester.pumpAndSettle();
       final body = jsonDecode(commands().single.body) as Map;
@@ -253,7 +259,7 @@ void main() {
     await tester.tap(find.text('View reset history'));
     await tester.pumpAndSettle();
     expect(commands(), isEmpty);
-    await password(tester, 'admin-test-password');
+    await password(tester, 'unit-test-password');
     await tester.tap(find.text('View history'));
     await tester.pumpAndSettle();
     expect(jsonDecode(commands().last.body)['p_action'], 'history');
@@ -262,7 +268,7 @@ void main() {
     await tester.tap(find.text('Reset a student’s device'));
     await tester.pumpAndSettle();
     await reason(tester, 'Lost phone');
-    await password(tester, 'admin-test-password');
+    await password(tester, 'unit-test-password');
     await tester.tap(find.text('Confirm reset'));
     await tester.pumpAndSettle();
     expect(
@@ -287,12 +293,12 @@ void main() {
     AppUser(
       role: 'student',
       linkedId: 'student-1',
-      fullName: 'Maria Santos',
-      username: 'maria',
+      fullName: 'Jordan Sample',
+      username: 'student.sample',
     ),
     const DeviceIdentity(
       deviceUuid: 'phone-1',
-      deviceName: 'Old Android phone',
+      deviceName: 'Test Android device',
       deviceFingerprint: 'fp',
     ),
   );

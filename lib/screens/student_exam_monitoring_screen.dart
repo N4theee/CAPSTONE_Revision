@@ -1,5 +1,6 @@
 import '../ui/adaptive_layout.dart';
 import 'dart:async';
+import '../services/exam_recovery_service.dart';
 
 import 'package:flutter/material.dart';
 
@@ -37,6 +38,25 @@ class _StudentExamMonitoringScreenState
     with WidgetsBindingObserver {
   final _exam = ExamService();
   final _ble = BleService();
+  final _recovery = ExamRecoveryService.instance;
+  bool _background = false, _resuming = false;
+  bool _participationVerified = false;
+  bool _polling = false;
+  bool _bleRunning = false, _bleStarting = false;
+  void _stopBleMonitor() {
+    _bleRunning = false;
+    _ble.stopExamProximityMonitoring();
+  }
+
+  DateTime? _lastBackNotice;
+
+  Future<void> _syncIncidents() async {
+    try {
+      await _recovery.sync(widget.studentId);
+    } catch (e) {
+      debugPrint("[exam] incident pending: $e");
+    }
+  }
 
   bool _inRange = false;
   int? _rssi;
@@ -63,8 +83,33 @@ class _StudentExamMonitoringScreenState
     _violationCount = widget.attempt.violationCount;
     _submittedMcq = widget.attempt.status == 'completed';
     _liveSession = widget.session;
+    unawaited(_rememberAttempt());
     unawaited(_loadQuestionCount());
+    unawaited(
+      _recovery
+          .foreground(widget.studentId)
+          .then((_) => _syncIncidents())
+          .catchError((Object e) {
+            debugPrint("[exam] local incident storage: $e");
+          }),
+    );
     unawaited(_initMonitoring());
+  }
+
+  Future<void> _rememberAttempt() async {
+    try {
+      final j = await _recovery.journal(widget.studentId);
+      if (!j.containsKey(widget.attempt.id) && !widget.attempt.isTerminal) {
+        await _recovery.saveProgress(
+          widget.studentId,
+          widget.attempt.id,
+          {},
+          0,
+        );
+      }
+    } catch (e) {
+      debugPrint('[exam] checkpoint failed: $e');
+    }
   }
 
   String get _sessionStatus => _liveSession?.status ?? widget.session.status;
@@ -98,23 +143,28 @@ class _StudentExamMonitoringScreenState
   int get _rssiThreshold => widget.session.rssiThreshold;
 
   Future<void> _initMonitoring() async {
+    _sessionPollTimer?.cancel();
+    _sessionPollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      unawaited(_checkSessionAndAttempt());
+      unawaited(_syncIncidents());
+    });
     final permissionIssue = await _ble.examBlePermissionIssue();
     if (permissionIssue != null && mounted) {
       await _showInfoDialog('Permissions required', permissionIssue);
       return;
     }
 
+    await _checkSessionAndAttempt();
+    if (_ended || !mounted) return;
     await _startBleMonitor();
 
-    _sessionPollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      unawaited(_checkSessionAndAttempt());
-    });
     await _checkSessionAndAttempt();
   }
 
   Future<void> _loadQuestionCount() async {
     try {
-      final n = await _exam.countExamQuestions(widget.session.id);
+      final paper = await _exam.loadStudentPaper(widget.attempt.id);
+      final n = (paper['questions'] as List).length;
       if (mounted) setState(() => _questionCount = n);
     } catch (_) {}
   }
@@ -156,9 +206,39 @@ class _StudentExamMonitoringScreenState
   }
 
   Future<void> _checkSessionAndAttempt() async {
-    if (_ended) return;
+    if (_ended || _polling) return;
+    _polling = true;
+    _participationVerified = false;
 
     try {
+      final recovery = await _recovery.recover(attemptId: widget.attempt.id);
+      if (recovery == null) return;
+      _participationVerified = recovery['editable'] == true;
+      if ((recovery["attempt"] as Map)["status"] != "in_progress") {
+        final status = (recovery["attempt"] as Map)["status"] as String;
+        if (status == 'completed') {
+          final fresh = await _exam.getExamAttemptById(widget.attempt.id);
+          _stopBleMonitor();
+          _sessionPollTimer?.cancel();
+          if (mounted) {
+            setState(() {
+              _ended = true;
+              _monitoring = false;
+              _submittedMcq = true;
+              _attemptStatus = 'completed';
+              _submittedAttempt = fresh;
+            });
+          }
+          return;
+        }
+        if (status != "completed") {
+          await _finishMonitoring(
+            status: status,
+            message: "Examination finalized. You may leave.",
+          );
+          return;
+        }
+      }
       final sessionRow = await _exam.getExamSessionById(widget.session.id);
       if (sessionRow != null) {
         if (mounted) {
@@ -191,8 +271,14 @@ class _StudentExamMonitoringScreenState
           );
         }
       }
+      if (_participationVerified && !_background && !_bleRunning) {
+        await _startBleMonitor();
+      }
+      if (!_participationVerified) _stopBleMonitor();
     } catch (e) {
       debugPrint('[exam] session/attempt poll: $e');
+    } finally {
+      _polling = false;
     }
   }
 
@@ -202,7 +288,7 @@ class _StudentExamMonitoringScreenState
     _monitoring = false;
     _sessionEnded = true;
     _sessionPollTimer?.cancel();
-    _ble.stopExamProximityMonitoring();
+    _stopBleMonitor();
 
     try {
       final fresh = await _exam.getExamAttemptById(widget.attempt.id);
@@ -379,11 +465,12 @@ class _StudentExamMonitoringScreenState
     _ended = true;
     _attemptStatus = status;
     _sessionPollTimer?.cancel();
-    _ble.stopExamProximityMonitoring();
+    _stopBleMonitor();
     if (!mounted) return;
     setState(() {});
     await _showInfoDialog('Exam ended', message);
-    if (mounted) Navigator.pop(context);
+    // Stay on this route: the answer route may currently be above it.
+    // Its own authoritative check releases its guard.
   }
 
   Future<void> _showInfoDialog(String title, String body) async {
@@ -411,50 +498,91 @@ class _StudentExamMonitoringScreenState
   }
 
   Future<void> _startBleMonitor() async {
-    await _ble.monitorExamProximity(
-      expectedBleUuid: _beaconUuid,
-      beaconName: _beaconAdvertisedName(),
-      rssiThreshold: _rssiThreshold,
-      gracePeriodSeconds: widget.session.gracePeriodSeconds,
-      smoothingSeconds: AppConfig.examProximitySmoothingSeconds,
-      onReading: (rssi, inRange) {
-        if (!mounted || _ended) return;
-        setState(() {
-          _inRange = inRange;
-          _rssi = rssi;
-          if (inRange) {
-            _lastSeenInRangeAt = DateTime.now();
-          }
-        });
-        unawaited(_persistProximityLog(rssi: rssi, isInRange: inRange));
-      },
-      onOutOfRange: () {
-        if (!mounted || _ended) return;
-        unawaited(_handleOutOfRange());
-      },
-      onReturnedInRange: () {
-        if (!mounted || _ended) return;
-        unawaited(_handleReturnedInRange());
-      },
-      onAutoEndRequired: () {
-        if (!mounted || _ended || _autoEndInProgress) return;
-        unawaited(_handleAutoEndRequired());
-      },
-    );
+    if (!_participationVerified ||
+        _background ||
+        _ended ||
+        _bleRunning ||
+        _bleStarting) {
+      return;
+    }
+    _bleStarting = true;
+    try {
+      await _ble.monitorExamProximity(
+        expectedBleUuid: _beaconUuid,
+        beaconName: _beaconAdvertisedName(),
+        rssiThreshold: _rssiThreshold,
+        gracePeriodSeconds: widget.session.gracePeriodSeconds,
+        smoothingSeconds: AppConfig.examProximitySmoothingSeconds,
+        onReading: (rssi, inRange) {
+          if (!mounted || _ended || _background) return;
+          setState(() {
+            _inRange = inRange;
+            _rssi = rssi;
+            if (inRange) {
+              _lastSeenInRangeAt = DateTime.now();
+            }
+          });
+          unawaited(_persistProximityLog(rssi: rssi, isInRange: inRange));
+        },
+        onOutOfRange: () {
+          if (!mounted || _ended || _background) return;
+          unawaited(_handleOutOfRange());
+        },
+        onReturnedInRange: () {
+          if (!mounted || _ended || _background) return;
+          unawaited(_handleReturnedInRange());
+        },
+        onAutoEndRequired: () {
+          if (!mounted || _ended || _background || _autoEndInProgress) return;
+          unawaited(_handleAutoEndRequired());
+        },
+      );
+      _bleRunning = true;
+      if (_background || _ended || !mounted) _stopBleMonitor();
+    } finally {
+      _bleStarting = false;
+    }
   }
 
   Future<void> _resumeExamBleMonitor() async {
-    if (_ended || !_monitoring) return;
-    await _startBleMonitor();
+    if (_ended || !_monitoring || _resuming) return;
+    _resuming = true;
+    try {
+      await _checkSessionAndAttempt();
+      if (!_ended && !_background) await _startBleMonitor();
+    } finally {
+      _resuming = false;
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_ended) return;
     if (state == AppLifecycleState.resumed) {
-      unawaited(_resumeExamBleMonitor());
-    } else if (state == AppLifecycleState.paused) {
-      _ble.stopExamProximityMonitoring();
+      _background = false;
+      unawaited(
+        _recovery
+            .foreground(widget.studentId)
+            .then((_) => _syncIncidents())
+            .catchError((Object e) {
+              debugPrint('[exam] journal: $e');
+            }),
+      );
+      if (!_ended) unawaited(_resumeExamBleMonitor());
+    } else if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      if (_background || _ended) return;
+      _background = true;
+      _stopBleMonitor();
+      if (_attemptStatus == 'in_progress' && _sessionStatus == 'active') {
+        unawaited(
+          _recovery
+              .background(widget.studentId, widget.attempt.id)
+              .then((_) => _syncIncidents())
+              .catchError((Object e) {
+                debugPrint('[exam] journal: $e');
+              }),
+        );
+      }
     }
   }
 
@@ -462,7 +590,7 @@ class _StudentExamMonitoringScreenState
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sessionPollTimer?.cancel();
-    _ble.stopExamProximityMonitoring();
+    _stopBleMonitor();
     super.dispose();
   }
 
@@ -477,49 +605,29 @@ class _StudentExamMonitoringScreenState
         : Colors.orangeAccent;
 
     return PopScope(
-      canPop: _ended,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop || _ended) return;
-        final leave = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            backgroundColor: StudentAttendanceUi.surfaceElevated,
-            title: const Text(
-              'Leave exam?',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            content: const Text(
-              'Proximity monitoring is still active. Leaving may count as out of range.',
-              style: TextStyle(color: Colors.white70),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Stay'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Leave'),
-              ),
-            ],
-          ),
-        );
-        if (leave == true && context.mounted) {
-          _monitoring = false;
-          _sessionPollTimer?.cancel();
-          _ble.stopExamProximityMonitoring();
-          if (context.mounted) Navigator.pop(context);
+      canPop: _ended || _sessionEnded || _submittedMcq,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        final now = DateTime.now();
+        if (_lastBackNotice != null &&
+            now.difference(_lastBackNotice!).inSeconds < 3) {
+          return;
         }
+        _lastBackNotice = now;
+        _toast(
+          'Examination in progress. You cannot leave until completed or released by your teacher.',
+        );
       },
       child: Theme(
         data: ExamUi.studentThemeOverlay(Theme.of(context)),
         child: Builder(
           builder: (context) {
             return Scaffold(
-              appBar: AppBar(title: Text(_appBarTitle)),
+              appBar: AppBar(
+                automaticallyImplyLeading:
+                    _ended || _sessionEnded || _submittedMcq,
+                title: Text(_appBarTitle),
+              ),
               body: ResponsivePage(
                 maxWidth: 1040,
                 child: ListView(

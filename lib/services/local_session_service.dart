@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'device_identity_service.dart';
+import 'exam_access_service.dart';
 import 'supabase_service.dart';
 
 /// Persists the last successful student login for cold-start routing.
@@ -63,6 +65,7 @@ class LocalSessionService {
     _revision++;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_payloadKey);
+    unawaited(ExamAccessService().clear());
   }
 
   Future<bool> hasSavedStudentSession() async {

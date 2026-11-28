@@ -853,12 +853,13 @@ class _AttendeesExpansion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: cardColor,
+    return Material(
+      color: cardColor,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.06)),
       ),
+      clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         iconColor: Colors.white70,
@@ -967,47 +968,52 @@ class _AttendeesExpansion extends StatelessWidget {
               itemBuilder: (_, i) {
                 final a = attendees[i];
                 final t = tryParseDbTimestamptzToLocal(a['marked_at']);
-                return ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: accent.withValues(alpha: 0.2),
-                    child: Text(
-                      (a['student_name'] as String)[0].toUpperCase(),
-                      style: TextStyle(
-                        color: accent,
-                        fontWeight: FontWeight.bold,
+                return Material(
+                  type: MaterialType.transparency,
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: accent.withValues(alpha: 0.2),
+                      child: Text(
+                        (a['student_name'] as String)[0].toUpperCase(),
+                        style: TextStyle(
+                          color: accent,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
-                  ),
-                  title: Text(
-                    a['student_name'] as String,
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                  subtitle: Text(
-                    [
-                      if ((a['device_name'] as String?)?.trim().isNotEmpty ??
-                          false)
-                        'Device: ${a['device_name']}',
-                      if (!((a['device_name'] as String?)?.trim().isNotEmpty ??
-                              false) &&
-                          ((a['device_fingerprint'] as String?)
-                                  ?.trim()
-                                  .isNotEmpty ??
-                              false))
-                        'Device fingerprint on file',
-                    ].join('\n'),
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.45),
+                    title: Text(
+                      a['student_name'] as String,
+                      style: const TextStyle(color: Colors.white),
                     ),
+                    subtitle: Text(
+                      [
+                        if ((a['device_name'] as String?)?.trim().isNotEmpty ??
+                            false)
+                          'Device: ${a['device_name']}',
+                        if (!((a['device_name'] as String?)
+                                    ?.trim()
+                                    .isNotEmpty ??
+                                false) &&
+                            ((a['device_fingerprint'] as String?)
+                                    ?.trim()
+                                    .isNotEmpty ??
+                                false))
+                          'Device fingerprint on file',
+                      ].join('\n'),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    trailing: t != null
+                        ? Text(
+                            '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.white.withValues(alpha: 0.45),
+                            ),
+                          )
+                        : null,
                   ),
-                  trailing: t != null
-                      ? Text(
-                          '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.white.withValues(alpha: 0.45),
-                          ),
-                        )
-                      : null,
                 );
               },
             ),

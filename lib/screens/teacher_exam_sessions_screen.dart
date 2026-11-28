@@ -1,3 +1,4 @@
+import 'exam_library_screen.dart';
 import '../ui/adaptive_layout.dart';
 import 'package:flutter/material.dart';
 
@@ -17,9 +18,11 @@ class TeacherExamSessionsScreen extends StatefulWidget {
     super.key,
     required this.teacherName,
     required this.offering,
+    this.prepareBeacon,
   });
 
   final String teacherName;
+  final Future<void> Function(ExamSession, SubjectOffering)? prepareBeacon;
   final SubjectOffering offering;
 
   @override
@@ -50,7 +53,8 @@ class _TeacherExamSessionsScreenState extends State<TeacherExamSessionsScreen> {
       );
       if (session != null && (session.isActive || session.isPaused)) {
         try {
-          await ExamBeaconService().ensure(session, widget.offering);
+          await (widget.prepareBeacon?.call(session, widget.offering) ??
+              ExamBeaconService().ensure(session, widget.offering));
         } catch (e) {
           if (mounted) _toast('Exam Bluetooth is not ready: $e');
         }
@@ -249,6 +253,19 @@ class _TeacherExamSessionsScreenState extends State<TeacherExamSessionsScreen> {
                   ),
                 ],
                 const SizedBox(height: 20),
+                _ExamActionTile(
+                  icon: Icons.library_books_outlined,
+                  title: 'Subject question bank & templates',
+                  subtitle:
+                      'Reuse exams, import Excel questions, and build question pools',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          ExamLibraryScreen(offering: widget.offering),
+                    ),
+                  ),
+                ),
                 _ExamActionTile(
                   icon: Icons.add_circle_outline,
                   title: 'Create Exam Session',

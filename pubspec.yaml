@@ -46,6 +46,8 @@ dependencies:
   flutter_secure_storage: ^9.2.4
   connectivity_plus: ^7.1.1
   fl_chart: ^1.2.0
+  excel: ^4.0.6
+  file_picker: ^10.3.10
 
 dev_dependencies:
   http: ^1.6.0

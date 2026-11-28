@@ -83,3 +83,5 @@ Enrollments now opens a section directory with capacity, curriculum, teacher ass
 The new fixed-section enrollment workflow and database setup are documented in `docs/section_enrollment.md`. The older subject-grouped enrollment directory is replaced by section placement; Class Sections remains available for legacy record review.
 
 Class Sections is a read-only directory with section-name search across database pages, student rosters and semester subject/teacher details. Section creation, curricula, teacher assignments and enrollment changes remain under Enrollments. Exams provides a per-exam Delete action with confirmation; deletion permanently removes its questions, answers, attempts, rankings and monitoring records.
+
+Teachers now have a subject-scoped question bank and reusable exam templates with Excel import and per-student randomized papers. Apply `supabase/exam_library.sql` after `device_management.sql` and deploy updated clients together. See `docs/exam_library.md`. Exam deletion, ranking clearing and answer-key review now require protected exam access.

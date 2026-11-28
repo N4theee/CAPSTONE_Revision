@@ -1,4 +1,7 @@
 import 'dart:async';
+import '../services/exam_access_service.dart';
+import '../services/exam_recovery_service.dart';
+import 'exam_recovery_screen.dart';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -48,6 +51,36 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen>
     _load();
     _listenForRealtimeNotifications();
     _refreshSessionGate();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _recoverExam());
+  }
+
+  Future<void> _recoverExam() async {
+    final token = await ExamAccessService().token(
+      role: 'student',
+      actorId: widget.user.linkedId,
+    );
+    Map<String, dynamic> journal = {};
+    try {
+      journal = await ExamRecoveryService.instance.journal(
+        widget.user.linkedId,
+      );
+    } catch (e) {
+      debugPrint('[exam] local recovery unavailable: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Local exam recovery is unavailable. Rejoin using your exam code to verify your attempt.',
+            ),
+          ),
+        );
+      }
+    }
+    if (!mounted || (token == null && journal.isEmpty)) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => ExamRecoveryScreen(user: widget.user)),
+    );
   }
 
   @override

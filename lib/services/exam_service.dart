@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
+import 'exam_access_service.dart';
+import 'exam_library_service.dart';
 import '../util/db_timestamptz.dart';
 
 // ── Models ──────────────────────────────────────────────────────────────────
@@ -124,11 +126,14 @@ class ExamQuestionDraft {
     this.points = 1,
     List<ExamChoiceDraft>? choices,
     this.correctChoiceIndex = 0,
+    this.topic = '',
+    this.difficulty = 'medium',
   }) : choices = choices ?? ExamChoiceDraft.fourEmpty();
 
   String questionText;
   int points;
   int correctChoiceIndex;
+  String topic, difficulty;
   final List<ExamChoiceDraft> choices;
 }
 
@@ -779,54 +784,46 @@ class ExamService {
     }
   }
 
+  /// Finds the student's newest unfinished attempt so it can be restored after
+  /// the app process is recreated, even if a local checkpoint is unavailable.
+  Future<ExamAttempt?> getLatestStudentInProgressAttempt(
+    String studentId,
+  ) async {
+    try {
+      final row = await _db
+          .from('exam_attempts')
+          .select()
+          .eq('student_id', studentId.trim())
+          .eq('status', 'in_progress')
+          .order('started_at', ascending: false)
+          .limit(1)
+          .maybeSingle();
+      if (row == null) return null;
+      return _examAttemptFromMap(Map<String, dynamic>.from(row));
+    } catch (e) {
+      _rethrowPostgrest(e, 'getLatestStudentInProgressAttempt failed');
+    }
+  }
+
   /// Creates a new attempt or returns the existing [in_progress] row (unique per session+student).
   Future<ExamAttempt> createExamAttempt({
     required String examSessionId,
     required String studentId,
   }) async {
-    final sid = studentId.trim();
     try {
-      final existing = await getStudentExamAttempt(
-        examSessionId: examSessionId,
-        studentId: sid,
+      final row = await _db.rpc(
+        'exam_student_attempt',
+        params: {
+          'p_token': await ExamAccessService().requireToken(
+            role: 'student',
+            actorId: studentId,
+          ),
+          'p_session_id': examSessionId,
+        },
       );
-      if (existing != null) {
-        if (existing.status == 'in_progress') {
-          debugPrint(
-            '[ExamService] Reusing in_progress attempt ${existing.id}',
-          );
-          return existing;
-        }
-        throw ExamServiceException(
-          'You already have an attempt for this exam (${existing.status}).',
-        );
-      }
-
-      final row = await _db
-          .from('exam_attempts')
-          .insert({
-            'exam_session_id': examSessionId,
-            'student_id': sid,
-            'status': 'in_progress',
-          })
-          .select()
-          .single();
-      debugPrint('[ExamService] Attempt created: ${row['id']}');
-      return _examAttemptFromMap(Map<String, dynamic>.from(row));
-    } on PostgrestException catch (e) {
-      if (e.code == '23505' ||
-          (e.message.contains('duplicate key') ||
-              e.message.contains('unique constraint'))) {
-        final retry = await getStudentExamAttempt(
-          examSessionId: examSessionId,
-          studentId: sid,
-        );
-        if (retry != null && retry.status == 'in_progress') return retry;
-      }
-      _rethrowPostgrest(e, 'createExamAttempt failed');
+      return _examAttemptFromMap(Map<String, dynamic>.from(row as Map));
     } catch (e) {
-      if (e is ExamServiceException) rethrow;
-      _rethrowPostgrest(e, 'createExamAttempt failed');
+      _rethrowPostgrest(e, 'Could not join exam');
     }
   }
 
@@ -996,6 +993,10 @@ class ExamService {
 
   /// Validates [drafts] for teacher create-exam flow.
   static void validateQuestionDrafts(List<ExamQuestionDraft> drafts) {
+    if (drafts.length > 1000) {
+      throw ExamServiceException('Use at most 1000 questions.');
+    }
+    final texts = <String>{};
     if (drafts.isEmpty) {
       throw ExamServiceException('Add at least one question.');
     }
@@ -1004,6 +1005,22 @@ class ExamService {
       final n = i + 1;
       if (q.questionText.trim().isEmpty) {
         throw ExamServiceException('Question $n needs question text.');
+      }
+      if (!texts.add(q.questionText.trim().toLowerCase())) {
+        throw ExamServiceException('Question $n duplicates another question.');
+      }
+      if (q.choices.length != 4) {
+        throw ExamServiceException('Question $n must have four choices.');
+      }
+      if (q.questionText.length > 10000) {
+        throw ExamServiceException('Question $n is too long.');
+      }
+      if (q.choices.map((c) => c.text.trim().toLowerCase()).toSet().length !=
+          4) {
+        throw ExamServiceException('Question $n needs four distinct choices.');
+      }
+      if (q.points > 100) {
+        throw ExamServiceException('Question $n must have at most 100 points.');
       }
       if (q.points < 1) {
         throw ExamServiceException('Question $n must have at least 1 point.');
@@ -1034,36 +1051,44 @@ class ExamService {
     DateTime? startsAt,
     DateTime? endsAt,
     String? examCode,
+    int? questionsPerStudent,
+    bool shared = true,
+    bool shuffleQuestions = true,
+    bool shuffleChoices = true,
+    String? sourceTemplateId,
   }) async {
     validateQuestionDrafts(questions);
-    final session = await createExamSession(
-      subjectOfferingId: subjectOfferingId,
-      teacherId: teacherId,
-      examTitle: examTitle,
-      bleUuid: bleUuid,
-      status: status,
-      rssiThreshold: rssiThreshold,
-      gracePeriodSeconds: gracePeriodSeconds,
-      durationMinutes: durationMinutes,
-      startsAt: startsAt,
-      endsAt: endsAt,
-      examCode: examCode,
-    );
-    for (var i = 0; i < questions.length; i++) {
-      final draft = questions[i];
-      final questionId = await addExamQuestion(
-        examSessionId: session.id,
-        questionText: draft.questionText.trim(),
-        points: draft.points,
-        questionOrder: i + 1,
+    try {
+      final row = await _db.rpc(
+        'exam_create_with_pool',
+        params: {
+          'p_token': await ExamAccessService().requireToken(
+            role: 'teacher',
+            actorId: teacherId,
+          ),
+          'p_offering_id': subjectOfferingId,
+          'p_content': {
+            'title': examTitle,
+            'questions': questions.map(ExamLibraryService.draftJson).toList(),
+            'questions_per_student': questionsPerStudent ?? questions.length,
+            'shared': shared,
+            'shuffle_questions': shuffleQuestions,
+            'shuffle_choices': shuffleChoices,
+            'source_template_id': sourceTemplateId,
+          },
+          'p_settings': {
+            'duration_minutes': durationMinutes,
+            'rssi_threshold': rssiThreshold,
+            'grace_period_seconds': gracePeriodSeconds,
+            'starts_at': startsAt?.toUtc().toIso8601String(),
+            'ends_at': endsAt?.toUtc().toIso8601String(),
+          },
+        },
       );
-      await addExamChoices(
-        examQuestionId: questionId,
-        choices: draft.choices,
-        correctChoiceIndex: draft.correctChoiceIndex,
-      );
+      return _examSessionFromMap(Map<String, dynamic>.from(row as Map));
+    } catch (e) {
+      _rethrowPostgrest(e, 'Could not save exam');
     }
-    return session;
   }
 
   Future<String> addExamQuestion({
@@ -1138,6 +1163,19 @@ class ExamService {
           .inFilter('exam_question_id', questionIds)
           .order('choice_order', ascending: true);
 
+      Map<String, dynamic> keys = {};
+      if (includeCorrectFlags) {
+        keys = Map<String, dynamic>.from(
+          await _db.rpc(
+                'exam_review_keys',
+                params: {
+                  'p_token': await ExamAccessService().requireToken(),
+                  'p_session_id': examSessionId,
+                },
+              )
+              as Map,
+        );
+      }
       final choicesByQuestion = <String, List<ExamChoice>>{};
       for (final row in cRows) {
         final m = Map<String, dynamic>.from(row as Map<dynamic, dynamic>);
@@ -1154,7 +1192,8 @@ class ExamService {
             id: choice.id,
             examQuestionId: choice.examQuestionId,
             choiceText: choice.choiceText,
-            isCorrect: includeCorrectFlags ? choice.isCorrect : false,
+            isCorrect:
+                includeCorrectFlags && keys[choice.examQuestionId] == choice.id,
             choiceOrder: choice.choiceOrder,
           ),
         );
@@ -1220,188 +1259,83 @@ class ExamService {
     required Map<String, String> answersByQuestionId,
   }) async {
     try {
-      final attemptRow = await _db
-          .from('exam_attempts')
-          .select()
-          .eq('id', attemptId)
-          .maybeSingle();
-      if (attemptRow == null) {
-        throw ExamServiceException('Exam attempt not found.');
-      }
-      final attempt = _examAttemptFromMap(
-        Map<String, dynamic>.from(attemptRow),
+      final row = Map<String, dynamic>.from(
+        await _db.rpc(
+              'exam_submit_answers',
+              params: {
+                'p_token': await ExamAccessService().requireToken(
+                  role: 'student',
+                ),
+                'p_attempt_id': attemptId,
+                'p_answers': answersByQuestionId,
+                'p_finalize': true,
+              },
+            )
+            as Map,
       );
-      if (!attempt.canSubmitMcq) {
-        throw ExamServiceException(
-          'This exam was already submitted (${attempt.status}).',
-        );
-      }
-
-      final questions = await getExamQuestionsWithChoices(
-        attempt.examSessionId,
-        includeCorrectFlags: true,
-      );
-      if (questions.isEmpty) {
-        throw ExamServiceException(
-          'This exam has no questions yet. Ask your teacher to add questions.',
-        );
-      }
-
-      var rawScore = 0;
-      var totalPoints = 0;
-      final answerRows = <Map<String, dynamic>>[];
-
-      for (final q in questions) {
-        totalPoints += q.points;
-        final selectedId = answersByQuestionId[q.id]?.trim() ?? '';
-        ExamChoice? selected;
-        ExamChoice? correct;
-        for (final c in q.choices) {
-          if (c.isCorrect) correct = c;
-          if (c.id == selectedId) selected = c;
-        }
-        final isCorrect =
-            selected != null && correct != null && selected.id == correct.id;
-        final pointsAwarded = isCorrect ? q.points : 0;
-        rawScore += pointsAwarded;
-
-        answerRows.add({
-          'exam_attempt_id': attemptId,
-          'exam_question_id': q.id,
-          'selected_choice_id': selectedId.isEmpty ? null : selectedId,
-          'is_correct': isCorrect,
-          'points_awarded': pointsAwarded,
-          'answered_at': utcIsoNowForDb(),
-        });
-      }
-
-      final percentageScore = totalPoints > 0
-          ? (rawScore / totalPoints) * 100.0
-          : 0.0;
-      final submittedAtUtc = DateTime.now().toUtc();
-      final submittedIso = submittedAtUtc.toIso8601String();
-      final completionSeconds = completionSecondsBetween(
-        startedAt: attempt.startedAt,
-        submittedAt: submittedAtUtc,
-      );
-
-      await _db
-          .from('exam_answers')
-          .upsert(answerRows, onConflict: 'exam_attempt_id,exam_question_id');
-
-      await _db
-          .from('exam_attempts')
-          .update({
-            'status': 'completed',
-            'raw_score': rawScore,
-            'total_points': totalPoints,
-            'percentage_score': percentageScore,
-            'exam_score': percentageScore,
-            'completion_seconds': completionSeconds,
-            'submitted_at': submittedIso,
-            'ended_at': submittedIso,
-          })
-          .eq('id', attemptId);
-
-      await recomputeExamRankingsForSession(attempt.examSessionId);
-
-      debugPrint(
-        '[ExamService] Submitted $attemptId: $rawScore/$totalPoints '
-        '(${percentageScore.toStringAsFixed(1)}%)',
-      );
-
       return ExamSubmitResult(
-        rawScore: rawScore,
-        totalPoints: totalPoints,
-        percentageScore: percentageScore,
-        completionSeconds: completionSeconds,
-        submittedAt: submittedAtUtc.toLocal(),
+        rawScore: (row['raw_score'] as num).toInt(),
+        totalPoints: (row['total_points'] as num).toInt(),
+        percentageScore: (row['percentage_score'] as num).toDouble(),
+        completionSeconds: (row['completion_seconds'] as num).toInt(),
+        submittedAt: DateTime.parse('${row['submitted_at']}').toLocal(),
       );
     } catch (e) {
-      if (e is ExamServiceException) rethrow;
-      _rethrowPostgrest(e, 'submitExamAttempt failed');
+      _rethrowPostgrest(e, 'Could not submit exam');
     }
   }
 
-  /// Ranks completed attempts and upserts [exam_rankings] for the session.
-  Future<void> recomputeExamRankingsForSession(String examSessionId) async {
-    try {
-      final attemptsRaw = await _db
-          .from('exam_attempts')
-          .select(
-            'id, student_id, status, percentage_score, exam_score, '
-            'completion_seconds, violation_count, students(full_name)',
-          )
-          .eq('exam_session_id', examSessionId)
-          .eq('status', 'completed');
-
-      final ranked =
-          <
-            ({
-              String studentId,
-              String studentName,
-              double percentageScore,
-              int completionSeconds,
-              int violationCount,
-            })
-          >[];
-
-      for (final row in attemptsRaw) {
-        final m = Map<String, dynamic>.from(row as Map<dynamic, dynamic>);
-        final pct =
-            (m['percentage_score'] as num?)?.toDouble() ??
-            (m['exam_score'] as num?)?.toDouble() ??
-            0;
-        final students = m['students'];
-        var name = 'Student';
-        if (students is Map) {
-          final n = _jsonStr(students['full_name']);
-          if (n.isNotEmpty) name = n;
-        }
-        ranked.add((
-          studentId: _jsonStr(m['student_id']),
-          studentName: name,
-          percentageScore: pct,
-          completionSeconds: (m['completion_seconds'] as num?)?.toInt() ?? 0,
-          violationCount: (m['violation_count'] as num?)?.toInt() ?? 0,
-        ));
-      }
-
-      ranked.sort((a, b) {
-        final byScore = b.percentageScore.compareTo(a.percentageScore);
-        if (byScore != 0) return byScore;
-        final bySpeed = a.completionSeconds.compareTo(b.completionSeconds);
-        if (bySpeed != 0) return bySpeed;
-        return a.violationCount.compareTo(b.violationCount);
-      });
-
-      for (var i = 0; i < ranked.length; i++) {
-        final r = ranked[i];
-        final rankNum = i + 1;
-        final remarks = buildPerformanceRemarks(
-          percentageScore: r.percentageScore,
-          violationCount: r.violationCount,
-        );
-        final speedPoints = r.completionSeconds > 0
-            ? (10000 / r.completionSeconds).clamp(0.0, 9999.0)
-            : 0.0;
-        await _db.from('exam_rankings').upsert({
-          'exam_session_id': examSessionId,
-          'student_id': r.studentId,
-          'exam_score': r.percentageScore,
-          'speed_points': speedPoints,
-          'violation_penalty': r.violationCount.toDouble(),
-          'overall_score': r.percentageScore,
-          'rank_number': rankNum,
-          'remarks': remarks,
-        }, onConflict: 'exam_session_id,student_id');
-      }
-      debugPrint(
-        '[ExamService] Recomputed ${ranked.length} rankings for $examSessionId',
+  Future<Map<String, dynamic>> loadStudentPaper(String attemptId) async =>
+      Map<String, dynamic>.from(
+        await _db.rpc(
+              'exam_student_paper',
+              params: {
+                'p_token': await ExamAccessService().requireToken(
+                  role: 'student',
+                ),
+                'p_attempt_id': attemptId,
+              },
+            )
+            as Map,
       );
-    } catch (e) {
-      _rethrowPostgrest(e, 'recomputeExamRankingsForSession failed');
-    }
+
+  static List<ExamQuestion> paperQuestions(
+    Map<String, dynamic> paper,
+    String sessionId,
+  ) => [
+    for (final raw in paper['questions'] as List)
+      ExamQuestion(
+        id: '${raw['id']}',
+        examSessionId: sessionId,
+        questionText: '${raw['question_text']}',
+        points: (raw['points'] as num).toInt(),
+        questionOrder: (raw['question_order'] as num).toInt(),
+        choices: [
+          for (final c in raw['choices'] as List)
+            ExamChoice(
+              id: '${c['id']}',
+              examQuestionId: '${raw['id']}',
+              choiceText: '${c['choice_text']}',
+              isCorrect: false,
+              choiceOrder: (c['choice_order'] as num).toInt(),
+            ),
+        ],
+      ),
+  ];
+
+  Future<void> saveStudentAnswers(
+    String attemptId,
+    Map<String, String> answers,
+  ) async {
+    await _db.rpc(
+      'exam_submit_answers',
+      params: {
+        'p_token': await ExamAccessService().requireToken(role: 'student'),
+        'p_attempt_id': attemptId,
+        'p_answers': answers,
+        'p_finalize': false,
+      },
+    );
   }
 
   static String formatCompletionTime(int? seconds) {
@@ -1531,8 +1465,6 @@ class ExamService {
 
   Future<List<ExamRankingRow>> getExamRankings(String examSessionId) async {
     try {
-      await recomputeExamRankingsForSession(examSessionId);
-
       final rows = await _db
           .from('exam_rankings')
           .select(
@@ -1714,10 +1646,11 @@ class ExamService {
                 'exam_sessions(exam_title, exam_code, subject_offering_id, status)',
               )
               .eq('student_id', studentId.trim())
+              .eq('hidden_by_student', false)
               .order('started_at', ascending: false),
         );
       } catch (_) {
-        return _getStudentExamHistoryFallback(
+        return await _getStudentExamHistoryFallback(
           studentId,
           offeringId,
           subjectCode: subjectCode,
@@ -1751,7 +1684,7 @@ class ExamService {
 
       if (list.isNotEmpty || offeringId == null) return list;
 
-      return _getStudentExamHistoryFallback(
+      return await _getStudentExamHistoryFallback(
         studentId,
         offeringId,
         subjectCode: subjectCode,
@@ -1774,6 +1707,7 @@ class ExamService {
         .from('exam_attempts')
         .select()
         .eq('student_id', studentId.trim())
+        .eq('hidden_by_student', false)
         .order('started_at', ascending: false);
 
     final sessionsById = <String, ExamSession>{};
@@ -1813,215 +1747,63 @@ class ExamService {
 
   // ── Clear history ──────────────────────────────────────────────────────────
 
-  /// Removes this student's attempts (and related logs/alerts/rankings) for one class.
+  /// Hides terminal attempts from student history without allowing a retake.
   Future<void> clearStudentExamHistoryForOffering({
     required String studentId,
     required String subjectOfferingId,
   }) async {
     try {
-      final sessionsRaw = await _db
-          .from('exam_sessions')
-          .select('id')
-          .eq('subject_offering_id', subjectOfferingId.trim());
-      final sessionIds = sessionsRaw
-          .map(
-            (r) => _jsonStr(
-              Map<String, dynamic>.from(r as Map<dynamic, dynamic>)['id'],
-            ),
-          )
-          .where((id) => id.isNotEmpty)
-          .toList();
-      if (sessionIds.isEmpty) return;
-
-      final attemptsRaw = await _db
-          .from('exam_attempts')
-          .select('id')
-          .eq('student_id', studentId.trim())
-          .inFilter('exam_session_id', sessionIds);
-      final attemptIds = attemptsRaw
-          .map(
-            (r) => _jsonStr(
-              Map<String, dynamic>.from(r as Map<dynamic, dynamic>)['id'],
-            ),
-          )
-          .where((id) => id.isNotEmpty)
-          .toList();
-
-      if (attemptIds.isNotEmpty) {
-        await _db
-            .from('exam_alerts')
-            .delete()
-            .inFilter('exam_attempt_id', attemptIds);
-        await _db
-            .from('exam_proximity_logs')
-            .delete()
-            .inFilter('exam_attempt_id', attemptIds);
-      }
-
-      await _db
-          .from('exam_rankings')
-          .delete()
-          .eq('student_id', studentId.trim())
-          .inFilter('exam_session_id', sessionIds);
-
-      await _db
-          .from('exam_alerts')
-          .delete()
-          .eq('student_id', studentId.trim())
-          .inFilter('exam_session_id', sessionIds);
-
-      await _db
-          .from('exam_attempts')
-          .delete()
-          .eq('student_id', studentId.trim())
-          .inFilter('exam_session_id', sessionIds);
-
-      debugPrint(
-        '[ExamService] Cleared exam history for student $studentId offering $subjectOfferingId',
+      await _db.rpc(
+        'exam_hide_student_history',
+        params: {
+          'p_token': await ExamAccessService().requireToken(
+            role: 'student',
+            actorId: studentId,
+          ),
+          'p_offering_id': subjectOfferingId,
+        },
       );
     } catch (e) {
-      _rethrowPostgrest(e, 'clearStudentExamHistoryForOffering failed');
+      _rethrowPostgrest(e, 'Could not hide exam history');
     }
   }
 
   /// Removes all ranking rows for one exam session.
   Future<void> clearExamRankingsForSession(String examSessionId) async {
-    try {
-      await _db
-          .from('exam_rankings')
-          .delete()
-          .eq('exam_session_id', examSessionId.trim());
-      debugPrint('[ExamService] Cleared rankings for session $examSessionId');
-    } catch (e) {
-      _rethrowPostgrest(e, 'clearExamRankingsForSession failed');
-    }
+    await _db.rpc(
+      'exam_clear_rankings',
+      params: {
+        'p_token': await ExamAccessService().requireToken(),
+        'p_session_id': examSessionId,
+        'p_offering_id': null,
+      },
+    );
   }
 
   /// Deletes one exam session and all related rows (safe if some tables are missing).
   Future<void> deleteExamSessionCompletely(String examSessionId) async {
-    final sid = examSessionId.trim();
-    if (sid.isEmpty) {
-      throw ExamServiceException('Invalid exam session id.');
-    }
-
     try {
-      final attemptsRaw = await _db
-          .from('exam_attempts')
-          .select('id')
-          .eq('exam_session_id', sid);
-      final attemptIds = attemptsRaw
-          .map(
-            (r) => _jsonStr(
-              Map<String, dynamic>.from(r as Map<dynamic, dynamic>)['id'],
-            ),
-          )
-          .where((id) => id.isNotEmpty)
-          .toList();
-
-      if (attemptIds.isNotEmpty) {
-        await _safeDeleteTable(
-          () => _db
-              .from('exam_answers')
-              .delete()
-              .inFilter('exam_attempt_id', attemptIds),
-          'exam_answers',
-        );
-      }
-
-      final questionsRaw = await _db
-          .from('exam_questions')
-          .select('id')
-          .eq('exam_session_id', sid);
-      final questionIds = questionsRaw
-          .map(
-            (r) => _jsonStr(
-              Map<String, dynamic>.from(r as Map<dynamic, dynamic>)['id'],
-            ),
-          )
-          .where((id) => id.isNotEmpty)
-          .toList();
-
-      if (questionIds.isNotEmpty) {
-        await _safeDeleteTable(
-          () => _db
-              .from('exam_choices')
-              .delete()
-              .inFilter('exam_question_id', questionIds),
-          'exam_choices',
-        );
-      }
-
-      await _safeDeleteTable(
-        () => _db.from('exam_questions').delete().eq('exam_session_id', sid),
-        'exam_questions',
+      await _db.rpc(
+        'exam_delete_session',
+        params: {
+          'p_token': await ExamAccessService().requireToken(),
+          'p_session_id': examSessionId.trim(),
+        },
       );
-      await _safeDeleteTable(
-        () => _db.from('exam_rankings').delete().eq('exam_session_id', sid),
-        'exam_rankings',
-      );
-      await _safeDeleteTable(
-        () =>
-            _db.from('exam_proximity_logs').delete().eq('exam_session_id', sid),
-        'exam_proximity_logs',
-      );
-      await _safeDeleteTable(
-        () => _db.from('exam_alerts').delete().eq('exam_session_id', sid),
-        'exam_alerts',
-      );
-      await _safeDeleteTable(
-        () => _db.from('exam_attempts').delete().eq('exam_session_id', sid),
-        'exam_attempts',
-      );
-
-      await _db.from('exam_sessions').delete().eq('id', sid);
-      debugPrint('[ExamService] Deleted exam session $sid and related data');
     } catch (e) {
-      if (e is ExamServiceException) rethrow;
-      _rethrowPostgrest(e, 'deleteExamSessionCompletely failed');
-    }
-  }
-
-  Future<void> _safeDeleteTable(
-    Future<dynamic> Function() deleteOp,
-    String tableName,
-  ) async {
-    try {
-      await deleteOp();
-    } on PostgrestException catch (e) {
-      if (e.code == '42P01' ||
-          e.message.toLowerCase().contains('does not exist')) {
-        debugPrint('[ExamService] skip delete on missing table $tableName');
-        return;
-      }
-      rethrow;
+      _rethrowPostgrest(e, 'Could not delete exam');
     }
   }
 
   /// Removes ranking rows for every exam session in a subject offering.
   Future<void> clearAllExamRankingsForOffering(String subjectOfferingId) async {
-    try {
-      final sessionsRaw = await _db
-          .from('exam_sessions')
-          .select('id')
-          .eq('subject_offering_id', subjectOfferingId.trim());
-      final sessionIds = sessionsRaw
-          .map(
-            (r) => _jsonStr(
-              Map<String, dynamic>.from(r as Map<dynamic, dynamic>)['id'],
-            ),
-          )
-          .where((id) => id.isNotEmpty)
-          .toList();
-      if (sessionIds.isEmpty) return;
-      await _db
-          .from('exam_rankings')
-          .delete()
-          .inFilter('exam_session_id', sessionIds);
-      debugPrint(
-        '[ExamService] Cleared all rankings for offering $subjectOfferingId',
-      );
-    } catch (e) {
-      _rethrowPostgrest(e, 'clearAllExamRankingsForOffering failed');
-    }
+    await _db.rpc(
+      'exam_clear_rankings',
+      params: {
+        'p_token': await ExamAccessService().requireToken(),
+        'p_session_id': null,
+        'p_offering_id': subjectOfferingId,
+      },
+    );
   }
 }

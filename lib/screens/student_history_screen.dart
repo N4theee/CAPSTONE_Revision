@@ -28,6 +28,8 @@ class _StudentHistoryScreenState extends State<StudentHistoryScreen> {
   DateTimeRange? _dateRange;
   String? _subjectFilter;
 
+  String _normalizeSubjectCode(String value) => value.trim().toUpperCase();
+
   @override
   void initState() {
     super.initState();
@@ -82,7 +84,9 @@ class _StudentHistoryScreenState extends State<StudentHistoryScreen> {
         }
       }
       if (_subjectFilter != null && _subjectFilter!.isNotEmpty) {
-        if (item.subjectCode != _subjectFilter) return false;
+        if (_normalizeSubjectCode(item.subjectCode) !=
+            _normalizeSubjectCode(_subjectFilter!))
+          return false;
       }
       return true;
     }).toList();
@@ -250,9 +254,22 @@ class _StudentHistoryScreenState extends State<StudentHistoryScreen> {
                         AppBreakpoints.historyUseCompactFilters(inner) ||
                         MediaQuery.textScalerOf(context).scale(1) > 1.3;
 
+                    final subjectCodes =
+                        _history
+                            .map((e) => _normalizeSubjectCode(e.subjectCode))
+                            .where((code) => code.isNotEmpty)
+                            .toSet()
+                            .toList()
+                          ..sort();
+
                     final subjectField = DropdownButtonFormField<String>(
                       key: ValueKey<String>('sub_${_subjectFilter ?? ''}'),
-                      initialValue: _subjectFilter ?? '',
+                      initialValue:
+                          subjectCodes.contains(
+                            _normalizeSubjectCode(_subjectFilter ?? ''),
+                          )
+                          ? _normalizeSubjectCode(_subjectFilter ?? '')
+                          : '',
                       decoration: const InputDecoration(
                         labelText: 'Subject',
                         hintText: 'All Subjects',
@@ -265,23 +282,17 @@ class _StudentHistoryScreenState extends State<StudentHistoryScreen> {
                           value: '',
                           child: Text('All Subjects'),
                         ),
-                        ..._history
-                            .map((e) => e.subjectCode)
-                            .toSet()
-                            .map(
-                              (code) => DropdownMenuItem(
-                                value: code,
-                                child: Text(
-                                  code,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
+                        ...subjectCodes.map(
+                          (code) => DropdownMenuItem<String>(
+                            value: code,
+                            child: Text(code, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
                       ],
                       onChanged: (v) => setState(
                         () => _subjectFilter = (v == null || v.isEmpty)
                             ? null
-                            : v,
+                            : _normalizeSubjectCode(v),
                       ),
                     );
 

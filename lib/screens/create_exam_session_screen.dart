@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../config.dart';
+import '../services/exam_library_service.dart';
+import 'exam_access_dialog.dart';
+import 'exam_library_screen.dart';
+import 'exam_import_dialog.dart';
 import '../services/exam_beacon_service.dart';
 import '../services/supabase_service.dart';
 import '../ui/exam_ui.dart';
@@ -10,9 +14,16 @@ import '../ui/responsive.dart';
 import '../ui/teacher_attendance_ui.dart';
 
 class CreateExamSessionScreen extends StatefulWidget {
-  const CreateExamSessionScreen({super.key, required this.offering});
+  const CreateExamSessionScreen({
+    super.key,
+    required this.offering,
+    this.template,
+    this.initialQuestions,
+  });
 
   final SubjectOffering offering;
+  final Map<String, dynamic>? template;
+  final List<ExamQuestionDraft>? initialQuestions;
 
   @override
   State<CreateExamSessionScreen> createState() =>
@@ -26,6 +37,9 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
   final _rssiCtrl = TextEditingController(text: '${AppConfig.rssiThreshold}');
   final _graceCtrl = TextEditingController(text: '30');
 
+  final _drawCtrl = TextEditingController();
+  bool _share = true, _shuffleQuestions = true, _shuffleChoices = true;
+  String? _sourceTemplateId;
   bool _saving = false;
   bool _useSchedule = false;
   DateTime? _startsAt;
@@ -35,6 +49,182 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
     GlobalKey<_QuestionEditorCardState>(),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.template;
+    if (t != null) {
+      _titleCtrl.text = '${t['title']}';
+      _drawCtrl.text = '${t['questions_per_student']}';
+      _sourceTemplateId = '${t['id']}';
+      _shuffleQuestions = t['shuffle_questions'] as bool? ?? true;
+      _shuffleChoices = t['shuffle_choices'] as bool? ?? true;
+      _questions.clear();
+      _questionEditorKeys.clear();
+      for (final q in t['pool'] as List) {
+        _questions.add(ExamLibraryService.draftFromJson(q as Map));
+        _questionEditorKeys.add(GlobalKey<_QuestionEditorCardState>());
+      }
+    } else if (widget.initialQuestions != null) {
+      _questions.clear();
+      _questions.addAll(widget.initialQuestions!);
+      _questionEditorKeys.clear();
+      for (final _ in _questions) {
+        _questionEditorKeys.add(GlobalKey<_QuestionEditorCardState>());
+      }
+    }
+  }
+
+  void _appendQuestions(List<ExamQuestionDraft> drafts) {
+    _syncAllQuestionDrafts();
+    final existing = _questions
+        .where((q) => q.questionText.trim().isNotEmpty)
+        .map((q) => q.questionText.trim().toLowerCase())
+        .toSet();
+    setState(() {
+      if (_questions.length == 1 &&
+          _questions.first.questionText.trim().isEmpty &&
+          _questions.first.choices.every((c) => c.text.trim().isEmpty)) {
+        _questions.clear();
+        _questionEditorKeys.clear();
+      }
+      for (final q in drafts) {
+        if (existing.add(q.questionText.trim().toLowerCase())) {
+          _questions.add(q);
+          _questionEditorKeys.add(GlobalKey<_QuestionEditorCardState>());
+        }
+      }
+    });
+  }
+
+  Future<void> _importExcel() async {
+    _syncAllQuestionDrafts();
+    final drafts = await importExamExcel(
+      context,
+      widget.offering.subjectCode,
+      existingTexts: _questions
+          .where((q) => q.questionText.trim().isNotEmpty)
+          .map((q) => q.questionText)
+          .toSet(),
+    );
+    if (mounted && drafts != null) _appendQuestions(drafts);
+  }
+
+  Future<void> _chooseBank() async {
+    final drafts = await Navigator.push<List<ExamQuestionDraft>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            ExamLibraryScreen(offering: widget.offering, mode: 'questions'),
+      ),
+    );
+    if (mounted && drafts != null) _appendQuestions(drafts);
+  }
+
+  Future<void> _chooseTemplate() async {
+    final t = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            ExamLibraryScreen(offering: widget.offering, mode: 'template'),
+      ),
+    );
+    if (!mounted || t == null) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Replace the current question pool?'),
+        content: const Text(
+          'The selected template will replace the current title, questions and randomization settings. It will be saved as an independent copy.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Use template'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirm != true) return;
+    setState(() {
+      _titleCtrl.text = '${t['title']}';
+      _drawCtrl.text = '${t['questions_per_student']}';
+      _sourceTemplateId = '${t['id']}';
+      _shuffleQuestions = t['shuffle_questions'] as bool;
+      _shuffleChoices = t['shuffle_choices'] as bool;
+      _questions.clear();
+      _questionEditorKeys.clear();
+      for (final q in t['pool'] as List) {
+        _questions.add(ExamLibraryService.draftFromJson(q as Map));
+        _questionEditorKeys.add(GlobalKey<_QuestionEditorCardState>());
+      }
+    });
+  }
+
+  int? get _drawCount => _drawCtrl.text.trim().isEmpty
+      ? _questions.length
+      : int.tryParse(_drawCtrl.text.trim());
+  bool _validatePool() {
+    _syncAllQuestionDrafts();
+    try {
+      ExamService.validateQuestionDrafts(_questions);
+    } catch (e) {
+      _toast('$e');
+      return false;
+    }
+    final n = _drawCount;
+    if (n == null || n < 1 || n > _questions.length) {
+      _toast('Questions per student must be between 1 and the pool size.');
+      return false;
+    }
+    if (n < _questions.length &&
+        _questions.map((q) => q.points).toSet().length != 1) {
+      _toast('Use equal points per question when drawing a subset.');
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _saveTemplateOnly() async {
+    if (_titleCtrl.text.trim().isEmpty) {
+      _toast('Enter an exam title.');
+      return;
+    }
+    if (!_validatePool()) return;
+    if (!await ensureExamAccess(
+          context,
+          role: 'teacher',
+          actorId: widget.offering.teacherId,
+        ) ||
+        !mounted) {
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await ExamLibraryService().saveTemplate(
+        subjectId: widget.offering.subjectId,
+        title: _titleCtrl.text.trim(),
+        questions: _questions,
+        count: _drawCount!,
+        shared: _share,
+        shuffleQuestions: _shuffleQuestions,
+        shuffleChoices: _shuffleChoices,
+        sourceTemplateId: _sourceTemplateId,
+      );
+      if (mounted) {
+        _toast('Template and questions saved to this subject library.');
+      }
+    } catch (e) {
+      if (mounted) _toast('Could not save template: $e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   void _syncAllQuestionDrafts() {
     for (final key in _questionEditorKeys) {
       key.currentState?.syncToDraft();
@@ -43,6 +233,7 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
 
   @override
   void dispose() {
+    _drawCtrl.dispose();
     _titleCtrl.dispose();
     _durationCtrl.dispose();
     _rssiCtrl.dispose();
@@ -119,6 +310,15 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
   }
 
   Future<void> _save() async {
+    if (!_validatePool()) return;
+    if (!await ensureExamAccess(
+          context,
+          role: 'teacher',
+          actorId: widget.offering.teacherId,
+        ) ||
+        !mounted) {
+      return;
+    }
     final title = _titleCtrl.text.trim();
     if (title.isEmpty) {
       _toast('Enter an exam title.');
@@ -177,6 +377,11 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
         startsAt: _useSchedule ? _startsAt : null,
         endsAt: _endsAt,
         questions: _questions,
+        questionsPerStudent: _drawCount,
+        shared: _share,
+        shuffleQuestions: _shuffleQuestions,
+        shuffleChoices: _shuffleChoices,
+        sourceTemplateId: _sourceTemplateId,
       );
       String? readinessError;
       if (status == 'active') {
@@ -426,6 +631,67 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
                       ),
                     ),
                     const Divider(height: 32),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton(
+                          onPressed: _chooseTemplate,
+                          child: const Text('Reuse exam template'),
+                        ),
+                        OutlinedButton(
+                          onPressed: _chooseBank,
+                          child: const Text('Choose from question bank'),
+                        ),
+                        OutlinedButton(
+                          onPressed: _importExcel,
+                          child: const Text('Import Excel'),
+                        ),
+                        TextButton(
+                          onPressed: () => downloadExamTemplate(
+                            context,
+                            widget.offering.subjectCode,
+                          ),
+                          child: const Text('Download Excel template'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text('Question pool: ${_questions.length} items'),
+                    TextField(
+                      controller: _drawCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Questions per student',
+                        helperText:
+                            'Leave blank to use all questions. Example: select 10 from a pool of 50.',
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Shuffle question order'),
+                      value: _shuffleQuestions,
+                      onChanged: (v) => setState(() => _shuffleQuestions = v),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Shuffle answer choices'),
+                      value: _shuffleChoices,
+                      onChanged: (v) => setState(() => _shuffleChoices = v),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Share template and questions with subject teachers',
+                      ),
+                      value: _share,
+                      onChanged: (v) => setState(() => _share = v),
+                    ),
+                    const Text(
+                      'Every created exam is also saved as a reusable template. Each student keeps the same selected questions and answer order when returning.',
+                    ),
+
                     Row(
                       children: [
                         const Expanded(
@@ -456,6 +722,11 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
                       );
                     }),
                     const SizedBox(height: 28),
+                    OutlinedButton(
+                      onPressed: _saveTemplateOnly,
+                      child: const Text('Save template only'),
+                    ),
+                    const SizedBox(height: 8),
                     FilledButton(
                       onPressed: _save,
                       child: const Padding(
@@ -522,7 +793,7 @@ class _QuestionEditorCardState extends State<_QuestionEditorCard> {
   void syncToDraft() {
     final d = widget.draft;
     d.questionText = _questionCtrl.text;
-    d.points = int.tryParse(_pointsCtrl.text.trim()) ?? 1;
+    d.points = int.tryParse(_pointsCtrl.text.trim()) ?? 0;
     for (var i = 0; i < 4; i++) {
       d.choices[i].text = _choiceCtrls[i].text;
     }

@@ -1,3 +1,4 @@
+import '../services/exam_access_service.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ import 'admin_record_picker.dart';
 import 'admin_class_form.dart';
 import 'admin_section_enrollment.dart';
 import 'admin_device_management.dart';
+import 'exam_access_dialog.dart';
 import 'home_screen.dart';
 
 class AdminWebPanelScreen extends StatefulWidget {
@@ -598,6 +600,7 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                             onSelected: (v) {
                               if (v == 'settings') _navigate('settings');
                               if (v == 'logout') {
+                                ExamAccessService().clear();
                                 Navigator.pushAndRemoveUntil(
                                   context,
                                   MaterialPageRoute(
@@ -2045,6 +2048,7 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
   }
 
   Future<void> _deleteExam(AdminRow row) async {
+    if(!await ensureExamAccess(context,role:'admin',actorId:widget.user?.linkedId)||!mounted)return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -2112,6 +2116,15 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
   }
 
   Future<void> _details(String kind, AdminRow row) async {
+    if (kind == 'questions' &&
+        !await ensureExamAccess(
+          context,
+          role: 'admin',
+          actorId: widget.user?.linkedId,
+        )) {
+      return;
+    }
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (_) => Dialog(

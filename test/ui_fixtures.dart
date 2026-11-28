@@ -2,16 +2,16 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:ble_attendance/services/supabase_service.dart';
 
-const longName = 'Alexandria Marie Dela Cruz — a student with a long full name';
+const longName = 'Fictional Sample Person With A Deliberately Long Full Name';
 const longTitle =
-    'Advanced Application Development and Information Systems Integration';
+    'Advanced Sample Course and Information Systems Integration';
 const offering = SubjectOffering(
   id: 'class-1',
   subjectId: 'subject-1',
   sectionId: 'section-1',
-  subjectCode: 'IT401',
+  subjectCode: 'TEST-101',
   subjectTitle: longTitle,
-  section: 'BSIT 4A afternoon class',
+  section: 'Sample Section A afternoon class',
   teacherId: 'teacher-1',
   teacherName: longName,
   beaconUuid: '12345678-1234-1234-1234-123456789012',
@@ -96,7 +96,7 @@ http.Response fakeResponse(http.Request request) {
     data = {
       'id': student.linkedId,
       'full_name': longName,
-      'student_number': '2026-00001',
+      'student_number': 'SAMPLE-0001',
     };
   }
   if (path.endsWith('/exam_sessions')) data = [examRow];
@@ -167,7 +167,7 @@ http.Response fakeResponse(http.Request request) {
         'students': {
           'id': student.linkedId,
           'full_name': longName,
-          'student_number': '2026-00001',
+          'student_number': 'SAMPLE-0001',
         },
       },
     ];

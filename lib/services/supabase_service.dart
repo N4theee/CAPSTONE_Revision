@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'device_identity_service.dart';
+import 'exam_access_service.dart';
 import '../util/db_timestamptz.dart';
 
 export 'exam_service.dart';
@@ -293,6 +294,16 @@ class SupabaseService {
     );
     if (raw is! List || raw.isEmpty) return null;
     final row = raw.first as Map<String, dynamic>;
+    await ExamAccessService().clear();
+    try {
+      await ExamAccessService().signIn(
+        role: role,
+        username: username,
+        password: password,
+      );
+    } catch (_) {
+      /* Exams can request access separately after migration. */
+    }
     return AppUser(
       role: row['role'] as String,
       linkedId: row['linked_id'] as String,
@@ -319,6 +330,17 @@ class SupabaseService {
     );
     if (raw is! List || raw.isEmpty) return null;
     final row = raw.first as Map<String, dynamic>;
+    await ExamAccessService().clear();
+    try {
+      await ExamAccessService().signIn(
+        role: 'student',
+        username: username,
+        password: password,
+        deviceUuid: identity.deviceUuid,
+      );
+    } catch (_) {
+      /* Attendance login remains available before the exam migration. */
+    }
     return AppUser(
       role: row['role'] as String,
       linkedId: row['linked_id'] as String,

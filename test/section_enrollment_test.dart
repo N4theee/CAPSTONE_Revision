@@ -78,7 +78,7 @@ void main() {
                       'school_sections': {
                         'grade': 11,
                         'program': 'ICT',
-                        'sections': {'section_name': 'ICT 11-A'},
+                        'sections': {'section_name': 'Sample Section D'},
                       },
                     },
                   ]
@@ -122,10 +122,10 @@ void main() {
     'registration request preserves device registration arguments',
     () async {
       final id = await SupabaseService().registerStudent(
-        studentId: '2026-001',
+        studentId: 'SAMPLE-0001',
         fullName: 'Student',
         username: 'student',
-        password: 'password',
+        password: 'unit-test-password',
         deviceUuid: 'device-1',
         deviceName: 'Phone',
         requestedGrade: 11,
@@ -137,10 +137,10 @@ void main() {
         endsWith('/register_student_with_section_request'),
       );
       expect(jsonDecode(requests.single.body), {
-        'p_student_id': '2026-001',
+        'p_student_id': 'SAMPLE-0001',
         'p_full_name': 'Student',
         'p_username': 'student',
-        'p_password': 'password',
+        'p_password': 'unit-test-password',
         'p_device_uuid': 'device-1',
         'p_device_name': 'Phone',
         'p_requested_grade': 11,
@@ -157,7 +157,7 @@ void main() {
           studentId: '1',
           fullName: 'Student',
           username: 'student',
-          password: 'password',
+          password: 'unit-test-password',
           requestedGrade: 11,
           requestedProgram: 'ICT',
         ),
@@ -180,17 +180,17 @@ void main() {
     () async {
       final user = await SupabaseService().loginStudentWithDevice(
         username: 'student',
-        password: 'password',
+        password: 'unit-test-password',
         identity: identity,
       );
       expect(user?.linkedId, 'student-1');
-      expect(
-        requests.single.url.path,
-        endsWith('/app_student_login_with_device'),
+      final login = requests.singleWhere(
+        (r) => r.url.path.endsWith('/app_student_login_with_device'),
       );
-      expect(jsonDecode(requests.single.body), {
+      expect(login.url.path, endsWith('/app_student_login_with_device'));
+      expect(jsonDecode(login.body), {
         'p_username': 'student',
-        'p_password': 'password',
+        'p_password': 'unit-test-password',
         'p_device_uuid': 'device-1',
         'p_device_name': 'Phone',
         'p_device_fingerprint': 'fingerprint-1',
@@ -202,7 +202,7 @@ void main() {
     await expectLater(
       SupabaseService().loginStudentWithDevice(
         username: 'student',
-        password: 'password',
+        password: 'unit-test-password',
         identity: identity,
       ),
       throwsA(
@@ -260,7 +260,7 @@ void main() {
         'student_ids': ['student-1', 'student-2'],
       },
       username: 'admin',
-      password: 'admin-password',
+      password: 'unit-test-password',
     );
     expect(requests, hasLength(1));
     expect(jsonDecode(requests.single.body)['p_data'], {
@@ -288,7 +288,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
         expect(
-          find.text(hasPlacement ? 'ICT 11-A' : 'Awaiting section assignment'),
+          find.text(hasPlacement ? 'Sample Section D' : 'Awaiting section assignment'),
           findsOneWidget,
         );
         expect(

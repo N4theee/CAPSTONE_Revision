@@ -1,3 +1,4 @@
+import '../services/exam_access_service.dart';
 import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
@@ -113,6 +114,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
   Future<void> _signOut() async {
     await ExamBeaconService().stop();
+    await ExamAccessService().clear();
     if (!mounted) return;
     Navigator.pushAndRemoveUntil(
       context,
