@@ -2,6 +2,7 @@ import '../ui/adaptive_layout.dart';
 import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import '../ui/teacher_attendance_ui.dart';
 import '../ui/responsive.dart';
 
@@ -82,7 +83,14 @@ class _TeacherSessionDetailScreenState
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not update attendance: $e')),
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback: 'Could not update attendance. Please retry.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _updatingStudentId = null);

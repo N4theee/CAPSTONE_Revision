@@ -141,6 +141,7 @@ class _PickerDialogState extends State<_PickerDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
     title: Text('Select ${widget.label}'),
     content: SizedBox(
       width: 540,

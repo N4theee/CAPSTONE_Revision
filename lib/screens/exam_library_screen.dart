@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/exam_library_service.dart';
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import 'create_exam_session_screen.dart';
 import 'exam_access_dialog.dart';
 import 'exam_import_dialog.dart';
@@ -77,7 +78,12 @@ class _ExamLibraryScreenState extends State<ExamLibraryScreen> {
       }
     } catch (e) {
       if (mounted && request == _request) {
-        setState(() => _error = e is PostgrestException ? e.message : '$e');
+        setState(
+          () => _error = userErrorMessage(
+            e,
+            fallback: 'Could not load the exam library. Please retry.',
+          ),
+        );
       }
     } finally {
       if (mounted && request == _request) setState(() => _busy = false);
@@ -108,7 +114,12 @@ class _ExamLibraryScreenState extends State<ExamLibraryScreen> {
       if (mounted) await _load();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e is PostgrestException ? e.message : '$e');
+        setState(
+          () => _error = userErrorMessage(
+            e,
+            fallback: 'Could not save the exam. Please retry.',
+          ),
+        );
       }
     }
   }
@@ -141,7 +152,12 @@ class _ExamLibraryScreenState extends State<ExamLibraryScreen> {
       await _load();
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e is PostgrestException ? e.message : '$e');
+        setState(
+          () => _error = userErrorMessage(
+            e,
+            fallback: 'Could not update the exam. Please retry.',
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);

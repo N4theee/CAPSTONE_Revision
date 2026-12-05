@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Figure 3.1. System Architecture of ProXamity</title>
+<style>
+body { margin: 0; background: #fff; color: #25282c; font-family: Arial, sans-serif; }
+main { width: min(100%, 6in); margin: 0 auto; overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 576px; height: auto; }
+@page { size: A4 portrait; margin: 1in; }
+@media print {
+  main { width: 6in; overflow: visible; break-inside: avoid; }
+  svg { min-width: 0; }
+  body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+<main>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 726" role="img" aria-labelledby="figure-3-1-system-architecture-title figure-3-1-system-architecture-desc">
+<title id="figure-3-1-system-architecture-title">Figure 3.1. System Architecture of ProXamity</title>
+<desc id="figure-3-1-system-architecture-desc">Students, teachers and administrators use Flutter applications. The teacher phone broadcasts a local BLE beacon to the student phone, which evaluates RSSI. Application services use Supabase over HTTPS for direct table operations and database functions, including token-validated exam RPCs, grading and rankings. PostgreSQL stores persistent records.</desc>
+<rect x="0" y="0" width="576" height="726" fill="#fff" stroke="none" stroke-width="1"/>
+<line x1="90" y1="60" x2="90" y2="82" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="90,88 94,80 86,80" fill="#334d68"/>
+<line x1="90" y1="176" x2="90" y2="206" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="90,212 94,204 86,204" fill="#334d68"/>
+<line x1="290" y1="60" x2="290" y2="82" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="290,88 294,80 286,80" fill="#334d68"/>
+<line x1="290" y1="176" x2="290" y2="206" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="290,212 294,204 286,204" fill="#334d68"/>
+<line x1="488" y1="60" x2="488" y2="82" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="488,88 492,80 484,80" fill="#334d68"/>
+<line x1="488" y1="176" x2="488" y2="206" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="488,212 492,204 484,204" fill="#334d68"/>
+<line x1="176" y1="143" x2="198" y2="143" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="204,143 196,139 196,147" fill="#334d68"/>
+<line x1="288" y1="412" x2="288" y2="442" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="288,448 292,440 284,440" fill="#334d68"/>
+<polygon points="288,406 284,414 292,414" fill="#334d68"/>
+<line x1="288" y1="584" x2="288" y2="614" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="288,620 292,612 284,612" fill="#334d68"/>
+<polygon points="288,578 284,586 292,586" fill="#334d68"/>
+<text x="190" y="133" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#334d68" text-anchor="middle">BLE</text>
+<text x="304" y="432" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#334d68" text-anchor="start">HTTPS</text>
+<text x="304" y="602" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#334d68" text-anchor="start">SQL</text>
+<rect x="4" y="4" width="172" height="56" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<text x="16" y="25" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Senior High School</text>
+<text x="16" y="46" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Teachers</text>
+<rect x="4" y="88" width="172" height="88" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<rect x="5" y="89" width="170" height="29" fill="#edf1f5" stroke="none" stroke-width="1"/>
+<text x="16" y="109" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#334d68" text-anchor="start">Teacher app</text>
+<text x="16" y="137" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Android phone</text>
+<text x="16" y="158" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Broadcast beacon</text>
+<rect x="204" y="4" width="172" height="56" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<text x="216" y="25" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Senior High School</text>
+<text x="216" y="46" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Students</text>
+<rect x="204" y="88" width="172" height="88" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<rect x="205" y="89" width="170" height="29" fill="#edf1f5" stroke="none" stroke-width="1"/>
+<text x="216" y="109" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#334d68" text-anchor="start">Student app</text>
+<text x="216" y="137" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Android phone</text>
+<text x="216" y="158" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Scan, assess RSSI</text>
+<rect x="404" y="4" width="168" height="56" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<text x="416" y="25" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">School</text>
+<text x="416" y="46" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Administrators</text>
+<rect x="404" y="88" width="168" height="88" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<rect x="405" y="89" width="166" height="29" fill="#edf1f5" stroke="none" stroke-width="1"/>
+<text x="416" y="109" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#334d68" text-anchor="start">Admin dashboard</text>
+<text x="416" y="137" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Flutter web app</text>
+<text x="416" y="158" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Manage records</text>
+<rect x="4" y="212" width="568" height="194" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<rect x="5" y="213" width="566" height="29" fill="#334d68" stroke="none" stroke-width="1"/>
+<text x="16" y="233" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#fff" text-anchor="start">System services  |  Flutter and Dart</text>
+<text x="16" y="264" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Authentication and devices</text>
+<text x="16" y="284" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Custom sign-in and device checks</text>
+<text x="300" y="264" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Exam management</text>
+<text x="300" y="284" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Question bank, exam templates</text>
+<text x="16" y="312" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Exam access and participation</text>
+<text x="16" y="332" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Session, enrollment and attempt checks</text>
+<text x="300" y="312" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">BLE proximity monitoring</text>
+<text x="300" y="332" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Beacon broadcast, RSSI checks</text>
+<text x="16" y="360" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Submission and exam recovery</text>
+<text x="16" y="380" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">On-device secure recovery journal</text>
+<text x="300" y="360" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Supplementary services</text>
+<text x="300" y="380" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Attendance and academics</text>
+<rect x="4" y="448" width="568" height="130" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<rect x="5" y="449" width="566" height="29" fill="#edf1f5" stroke="none" stroke-width="1"/>
+<text x="16" y="469" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#334d68" text-anchor="start">Backend  |  Supabase API and database functions</text>
+<text x="16" y="500" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Direct table operations</text>
+<text x="16" y="522" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Read sessions, write logs and alerts</text>
+<text x="300" y="500" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Custom sign-in and exam RPCs</text>
+<text x="300" y="522" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Device and exam token checks</text>
+<text x="16" y="553" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Server-side grading, rule-based rankings and reporting data</text>
+<rect x="4" y="620" width="568" height="102" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<rect x="5" y="621" width="566" height="29" fill="#edf1f5" stroke="none" stroke-width="1"/>
+<text x="16" y="641" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#334d68" text-anchor="start">Database  |  PostgreSQL</text>
+<text x="16" y="672" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Account and academic records</text>
+<text x="16" y="694" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Monitoring logs and alerts</text>
+<text x="300" y="672" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Examination records</text>
+<text x="300" y="694" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Attendance and device records</text>
+</svg>
+</main>
+</body>
+</html>

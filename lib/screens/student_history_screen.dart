@@ -2,6 +2,7 @@ import '../ui/adaptive_layout.dart';
 import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import '../ui/responsive.dart';
 import '../ui/student_attendance_ui.dart';
 import 'student_attendance_detail_screen.dart';
@@ -53,7 +54,10 @@ class _StudentHistoryScreenState extends State<StudentHistoryScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.toString();
+        _error = userErrorMessage(
+          e,
+          fallback: 'Could not load attendance history. Please retry.',
+        );
       });
     }
   }
@@ -161,9 +165,16 @@ class _StudentHistoryScreenState extends State<StudentHistoryScreen> {
       ).showSnackBar(const SnackBar(content: Text('History cleared.')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not clear history: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback: 'Could not clear history. Please retry.',
+            ),
+          ),
+        ),
+      );
       await _load();
     }
   }

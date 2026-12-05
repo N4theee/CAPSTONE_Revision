@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/exam_recovery_service.dart';
+import '../util/user_error_message.dart';
 import '../services/supabase_service.dart';
 import 'exam_access_dialog.dart';
 import 'student_exam_monitoring_screen.dart';
@@ -88,7 +89,11 @@ class _ExamRecoveryScreenState extends State<ExamRecoveryScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Recovery pending. Reconnect and retry. $e';
+          _error = userErrorMessage(
+            e,
+            fallback:
+                'Recovery is pending. Reconnect to the internet and retry.',
+          );
           _busy = false;
         });
       }

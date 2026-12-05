@@ -2,9 +2,11 @@ import '../ui/adaptive_layout.dart';
 import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import '../ui/teacher_attendance_ui.dart';
 import '../ui/responsive.dart';
 import 'teacher_session_detail_screen.dart';
+import 'teacher_exam_history_detail_screen.dart';
 
 class TeacherHistoryScreen extends StatefulWidget {
   const TeacherHistoryScreen({super.key, required this.teacherId});
@@ -20,6 +22,8 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
   bool _loading = true;
   String? _error;
   List<TeacherSessionHistoryItem> _history = [];
+  List<TeacherExamHistoryItem> _examHistory = [];
+  String _historyType = 'attendance';
   DateTimeRange? _dateRange;
   String? _subjectFilter;
   String? _sectionFilter;
@@ -36,17 +40,26 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
       _error = null;
     });
     try {
-      final rows = await _db.getTeacherSessionHistory(widget.teacherId);
+      final rows = _historyType == 'attendance'
+          ? await _db.getTeacherSessionHistory(widget.teacherId)
+          : await _db.getTeacherExamHistory(widget.teacherId);
       if (!mounted) return;
       setState(() {
-        _history = rows;
+        if (_historyType == 'attendance') {
+          _history = rows as List<TeacherSessionHistoryItem>;
+        } else {
+          _examHistory = rows as List<TeacherExamHistoryItem>;
+        }
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.toString();
+        _error = userErrorMessage(
+          e,
+          fallback: 'Could not load teaching history. Please retry.',
+        );
       });
     }
   }
@@ -85,6 +98,22 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
       return true;
     }).toList();
   }
+
+  List<TeacherExamHistoryItem> get _filteredExamHistory => _examHistory.where((
+    item,
+  ) {
+    if (_dateRange != null) {
+      final end = _dateRange!.end.add(const Duration(days: 1));
+      if (item.startedAt.isBefore(_dateRange!.start) ||
+          !item.startedAt.isBefore(end)) {
+        return false;
+      }
+    }
+    if (_subjectFilter != null && item.subjectCode != _subjectFilter)
+      return false;
+    if (_sectionFilter != null && item.section != _sectionFilter) return false;
+    return true;
+  }).toList();
 
   Future<void> _pickDateRange() async {
     final now = DateTime.now();
@@ -156,9 +185,16 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
       ).showSnackBar(const SnackBar(content: Text('History cleared.')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not clear history: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback: 'Could not clear history. Please retry.',
+            ),
+          ),
+        ),
+      );
       await _load();
     }
   }
@@ -187,6 +223,19 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
     );
   }
 
+  void _openExamDetail(TeacherExamHistoryItem item) {
+    final overlay = TeacherAttendanceUi.themeOverlay(Theme.of(context));
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (ctx) => Theme(
+          data: overlay,
+          child: TeacherExamHistoryDetailScreen(session: item),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final baseTheme = Theme.of(context);
@@ -203,11 +252,12 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
               onPressed: _pickDateRange,
               icon: const Icon(Icons.calendar_month_rounded),
             ),
-            IconButton(
-              tooltip: 'Clear history',
-              onPressed: _history.isEmpty ? null : _clearHistory,
-              icon: const Icon(Icons.delete_outline_rounded),
-            ),
+            if (_historyType == 'attendance')
+              IconButton(
+                tooltip: 'Clear attendance history',
+                onPressed: _history.isEmpty ? null : _clearHistory,
+                icon: const Icon(Icons.delete_outline_rounded),
+              ),
           ],
         ),
         body: ResponsivePage(
@@ -243,13 +293,6 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
                     ),
                   ),
                 )
-              : _history.isEmpty
-              ? const Center(
-                  child: Text(
-                    'No session history yet.',
-                    style: TextStyle(color: TeacherAttendanceUi.textSecondary),
-                  ),
-                )
               : LayoutBuilder(
                   builder: (context, constraints) {
                     final screenW = MediaQuery.sizeOf(context).width;
@@ -267,7 +310,15 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
                     final cols = AppBreakpoints.historySessionGridColumns(
                       contentInner,
                     );
+                    final isExamHistory = _historyType == 'exam';
                     final list = _filteredHistory;
+                    final examList = _filteredExamHistory;
+                    final subjects = isExamHistory
+                        ? _examHistory.map((e) => e.subjectCode).toSet()
+                        : _history.map((e) => e.subjectCode).toSet();
+                    final sections = isExamHistory
+                        ? _examHistory.map((e) => e.section).toSet()
+                        : _history.map((e) => e.section).toSet();
                     final compactFilters =
                         AppBreakpoints.historyUseCompactFilters(contentInner) ||
                         MediaQuery.textScalerOf(context).scale(1) > 1.3;
@@ -287,18 +338,12 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
                           value: '',
                           child: Text('All'),
                         ),
-                        ..._history
-                            .map((e) => e.subjectCode)
-                            .toSet()
-                            .map(
-                              (code) => DropdownMenuItem(
-                                value: code,
-                                child: Text(
-                                  code,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
+                        ...subjects.map(
+                          (code) => DropdownMenuItem(
+                            value: code,
+                            child: Text(code, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
                       ],
                       onChanged: (v) => setState(
                         () => _subjectFilter = (v == null || v.isEmpty)
@@ -318,18 +363,15 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
                           value: '',
                           child: Text('All'),
                         ),
-                        ..._history
-                            .map((e) => e.section)
-                            .toSet()
-                            .map(
-                              (section) => DropdownMenuItem(
-                                value: section,
-                                child: Text(
-                                  section,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
+                        ...sections.map(
+                          (section) => DropdownMenuItem(
+                            value: section,
+                            child: Text(
+                              section,
+                              overflow: TextOverflow.ellipsis,
                             ),
+                          ),
+                        ),
                       ],
                       onChanged: (v) => setState(
                         () => _sectionFilter = (v == null || v.isEmpty)
@@ -338,8 +380,42 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
                       ),
                     );
 
-                    final filters = (!compactFilters) && cols >= 2
-                        ? Row(
+                    final filters = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DropdownButtonFormField<String>(
+                          key: ValueKey<String>('history_type_$_historyType'),
+                          initialValue: _historyType,
+                          decoration: const InputDecoration(
+                            labelText: 'History type',
+                          ),
+                          isExpanded: true,
+                          dropdownColor: TeacherAttendanceUi.surface,
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'attendance',
+                              child: Text('Attendance history'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'exam',
+                              child: Text('Exam history'),
+                            ),
+                          ],
+                          onChanged: _loading
+                              ? null
+                              : (value) {
+                                  if (value == null || value == _historyType)
+                                    return;
+                                  setState(() {
+                                    _historyType = value;
+                                    _pageReset();
+                                  });
+                                  _load();
+                                },
+                        ),
+                        const SizedBox(height: 12),
+                        if (!compactFilters && cols >= 2)
+                          Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(child: subjectField),
@@ -347,14 +423,13 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
                               Expanded(child: sectionField),
                             ],
                           )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              subjectField,
-                              const SizedBox(height: 12),
-                              sectionField,
-                            ],
-                          );
+                        else ...[
+                          subjectField,
+                          const SizedBox(height: 12),
+                          sectionField,
+                        ],
+                      ],
+                    );
 
                     final datePanel = _HistoryDateFilterPanel(
                       dateRange: _dateRange,
@@ -379,7 +454,7 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
                               padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 10),
                               sliver: SliverToBoxAdapter(child: datePanel),
                             ),
-                            if (list.isEmpty)
+                            if (isExamHistory ? examList.isEmpty : list.isEmpty)
                               SliverFillRemaining(
                                 hasScrollBody: false,
                                 child: Center(
@@ -387,8 +462,10 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
                                     padding: EdgeInsets.symmetric(
                                       horizontal: hPad,
                                     ),
-                                    child: const Text(
-                                      'No sessions match your filters.',
+                                    child: Text(
+                                      isExamHistory
+                                          ? 'No exams match your filters.'
+                                          : 'No sessions match your filters.',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color:
@@ -406,22 +483,39 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
                                     spacing: 12,
                                     runSpacing: 12,
                                     children: [
-                                      for (final item in list)
-                                        SizedBox(
-                                          width:
-                                              MediaQuery.textScalerOf(
-                                                    context,
-                                                  ).scale(1) >
-                                                  1.3
-                                              ? contentInner
-                                              : cellW,
-                                          child: _SessionHistoryCard(
-                                            item: item,
-                                            formatDate: _fmt,
-                                            onTap: () =>
-                                                _openSessionDetail(item),
+                                      if (isExamHistory)
+                                        for (final item in examList)
+                                          SizedBox(
+                                            width:
+                                                MediaQuery.textScalerOf(
+                                                      context,
+                                                    ).scale(1) >
+                                                    1.3
+                                                ? contentInner
+                                                : cellW,
+                                            child: _ExamSessionHistoryCard(
+                                              item: item,
+                                              onTap: () =>
+                                                  _openExamDetail(item),
+                                            ),
+                                          )
+                                      else
+                                        for (final item in list)
+                                          SizedBox(
+                                            width:
+                                                MediaQuery.textScalerOf(
+                                                      context,
+                                                    ).scale(1) >
+                                                    1.3
+                                                ? contentInner
+                                                : cellW,
+                                            child: _SessionHistoryCard(
+                                              item: item,
+                                              formatDate: _fmt,
+                                              onTap: () =>
+                                                  _openSessionDetail(item),
+                                            ),
                                           ),
-                                        ),
                                     ],
                                   ),
                                 ),
@@ -436,6 +530,46 @@ class _TeacherHistoryScreenState extends State<TeacherHistoryScreen> {
       ),
     );
   }
+
+  void _pageReset() {
+    _subjectFilter = null;
+    _sectionFilter = null;
+    _dateRange = null;
+  }
+}
+
+class _ExamSessionHistoryCard extends StatelessWidget {
+  const _ExamSessionHistoryCard({required this.item, required this.onTap});
+  final TeacherExamHistoryItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: TeacherAttendanceUi.surface,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              item.examTitle,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            Text('${item.subjectCode} · ${item.section}'),
+            const SizedBox(height: 6),
+            Text('Started: ${item.startedAt}'),
+            Text('Students: ${item.attempts.length}'),
+            const SizedBox(height: 8),
+            const Text('Open exam results and violations'),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// In-screen date filter: always visible, adapts to narrow vs wide width.

@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/device_identity_service.dart';
 import '../services/local_session_service.dart';
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import '../services/section_enrollment_service.dart';
 import '../ui/responsive.dart';
 import '../ui/adaptive_layout.dart';
@@ -301,15 +302,26 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen>
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Sign out failed: ${e.message}')),
+          SnackBar(
+            content: Text(
+              userErrorMessage(
+                e,
+                fallback: 'Could not sign out. Please retry.',
+              ),
+            ),
+          ),
         );
       }
       return;
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Sign out failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(e, fallback: 'Could not sign out. Please retry.'),
+          ),
+        ),
+      );
       return;
     }
 

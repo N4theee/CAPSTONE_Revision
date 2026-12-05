@@ -159,7 +159,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Select Student'));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Jordan Sample ·').last);
+    final choice = find.widgetWithText(
+      ListTile,
+      'Jordan Sample · student.sample',
+    );
+    await tester.ensureVisible(choice);
+    expect(choice.hitTestable(), findsOneWidget);
+    await tester.tap(choice);
     await tester.pumpAndSettle();
   }
 

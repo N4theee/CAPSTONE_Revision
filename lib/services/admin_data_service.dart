@@ -8,8 +8,8 @@ class AdminDataService {
   static const selects = <String, String>{
     'enrollmentSubjects':
         'id, subject_code, subject_title, created_at, subject_offerings(sections(section_name), teachers(full_name), student_subject_enrollments(count))',
-    'students': 'id, full_name, email, student_number, created_at',
-    'teachers': 'id, full_name, email, max_students, created_at',
+    'students': 'id, full_name, email, student_number, created_at, deleted_at',
+    'teachers': 'id, full_name, email, max_students, created_at, deleted_at',
     'admins': 'id, full_name, email, created_at',
     'subjects': 'id, subject_code, subject_title, created_at',
     'sections': 'id, section_name, created_at',
@@ -69,6 +69,12 @@ class AdminDataService {
         'exam_sessions!inner(exam_title, exam_code, teacher_id, subject_offerings!inner(subject_id))',
       );
     }
+    if (kind == 'alerts' && subjectId != null) {
+      selection = selection.replaceFirst(
+        'exam_sessions(exam_title)',
+        'exam_sessions!inner(exam_title, subject_offerings!inner(subject_id))',
+      );
+    }
     if (kind == 'exams' && subjectId != null) {
       selection = selection.replaceFirst(
         'subject_offerings(',
@@ -76,6 +82,9 @@ class AdminDataService {
       );
     }
     var query = _db.from(tables[kind] ?? kind).select(selection);
+    if (kind == 'students' || kind == 'teachers') {
+      query = query.isFilter('deleted_at', null);
+    }
     if (teacherId != null) {
       query = query.eq(
         kind == 'exams' ? 'teacher_id' : 'exam_sessions.teacher_id',
@@ -173,6 +182,9 @@ class AdminDataService {
       );
     }
     var query = _db.from(tables[kind] ?? kind).select(selection);
+    if (kind == 'students' || kind == 'teachers') {
+      query = query.isFilter('deleted_at', null);
+    }
     if (kind == 'classes') query = query.eq('is_active', true);
     if (teacherId != null) query = query.eq('teacher_id', teacherId);
     if (subjectId != null) {
@@ -215,6 +227,9 @@ class AdminDataService {
 
   Future<int> count(String kind, {String? status}) async {
     var query = _db.from(tables[kind] ?? kind).count(CountOption.exact);
+    if (kind == 'students' || kind == 'teachers') {
+      query = query.isFilter('deleted_at', null);
+    }
     if (status != null) query = query.eq('status', status);
     return await query;
   }

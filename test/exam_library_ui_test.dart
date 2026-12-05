@@ -228,8 +228,10 @@ void main() {
           data = {...examRow, 'status': 'scheduled'};
         } else if (name == 'exam_sessions') {
           data = examRow;
-        } else if (name == 'exam_attempts' || name == 'exam_student_attempt') {
+        } else if (name == 'exam_student_attempt') {
           data = attemptRow;
+        } else if (name == 'exam_attempts') {
+          data = [attemptRow];
         } else if (name == 'exam_student_paper') {
           data = {
             'questions': [
@@ -368,7 +370,7 @@ void main() {
       picker.input = spreadsheet();
       await mount(tester, CreateExamSessionScreen(offering: offering));
       await tap(tester, 'Import Excel');
-      expect(find.text('Import preview — 1 questions'), findsOneWidget);
+      expect(find.text('Import preview - 1 questions'), findsOneWidget);
       expect(
         requests.where((r) => r.url.path.endsWith('/exam_library_command')),
         isEmpty,
@@ -568,9 +570,13 @@ void main() {
       TeacherExamMonitoringScreen(offering: offering, session: session),
     );
     expect(find.textContaining('Jordan Sample'), findsOneWidget);
-    expect(find.textContaining('1 incident(s)'), findsOneWidget);
-    expect(find.textContaining('APP_FOREGROUND_RETURN:'), findsOneWidget);
-    expect(find.textContaining('9s (device duration)'), findsOneWidget);
+    final incident = find.widgetWithText(ExpansionTile, 'Jordan Sample');
+    expect(find.text('1 app interruption recorded'), findsOneWidget);
+    await tester.ensureVisible(incident);
+    await tester.tap(incident);
+    await tester.pumpAndSettle();
+    expect(find.text('Left ProXamity'), findsOneWidget);
+    expect(find.textContaining('Returned after 9 sec'), findsOneWidget);
     showInterruptions = false;
     await finish(tester);
   });

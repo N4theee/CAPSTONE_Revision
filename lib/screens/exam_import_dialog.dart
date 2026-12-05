@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../services/exam_excel_import.dart';
 import '../services/exam_service.dart';
+import '../util/user_error_message.dart';
 
 Future<void> downloadExamTemplate(BuildContext context, String code) async {
   try {
@@ -77,8 +78,10 @@ Future<List<ExamQuestionDraft>?> importExamExcel(
           height: 450,
           child: ListView(
             children: [
-              const Text(
-                'Review questions and answer keys before importing. Fix marked rows in Excel and upload again; nothing is saved until you confirm.',
+              Text(
+                preview.rows.isEmpty
+                    ? 'Nothing has been saved. Check the workbook message below, then download a fresh template or correct the file and try again.'
+                    : 'Review questions and answer keys before importing. Fix marked rows in Excel and upload again; nothing is saved until you confirm.',
               ),
               for (final error in preview.errors)
                 Padding(
@@ -129,9 +132,11 @@ Future<List<ExamQuestionDraft>?> importExamExcel(
     );
   } catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not import file: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not import file: ${userErrorMessage(e)}'),
+        ),
+      );
     }
     return null;
   }

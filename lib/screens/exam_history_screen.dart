@@ -2,6 +2,7 @@ import 'exam_access_dialog.dart';
 import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import '../ui/exam_ui.dart';
 import '../ui/adaptive_layout.dart';
 import '../ui/student_attendance_ui.dart';
@@ -81,14 +82,28 @@ class _ExamHistoryScreenState extends State<ExamHistoryScreen> {
       ).showSnackBar(const SnackBar(content: Text('Exam history cleared.')));
     } on ExamServiceException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e.message,
+              fallback: 'Could not clear exam history. Please retry.',
+            ),
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not clear history: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback: 'Could not clear history. Please retry.',
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -113,7 +128,10 @@ class _ExamHistoryScreenState extends State<ExamHistoryScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = userErrorMessage(
+          e,
+          fallback: 'Could not load exam history. Please retry.',
+        );
         _loading = false;
       });
     }

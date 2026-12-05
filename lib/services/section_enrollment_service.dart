@@ -175,6 +175,25 @@ class SectionEnrollmentService {
         as Map,
   );
 
+  Future<void> reassignClosedTeacher({
+    required String username,
+    required String password,
+    required String termId,
+    required String subjectId,
+    required String teacherId,
+  }) async {
+    await _db.rpc(
+      'admin_reassign_closed_teacher_verified',
+      params: {
+        'p_admin_username': username.trim(),
+        'p_admin_password': password,
+        'p_term_id': termId,
+        'p_subject_id': subjectId,
+        'p_teacher_id': teacherId,
+      },
+    );
+  }
+
   static int occupied(AdminRow section) {
     final counts = section['school_section_placements'] as List?;
     return counts == null || counts.isEmpty

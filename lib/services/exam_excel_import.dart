@@ -66,6 +66,13 @@ class ExamExcelImport {
         'Choose a nonempty .xlsx file up to 5 MB.',
       ]);
     }
+    // An .xlsx file is a ZIP container. This catches legacy .xls files and
+    // renamed PDFs/CSVs before the Excel decoder emits an opaque exception.
+    if (bytes.length < 4 || bytes[0] != 0x50 || bytes[1] != 0x4b) {
+      return ExamImportPreview([], [
+        'This file is not a valid .xlsx workbook. Download the template and save it in .xlsx format.',
+      ]);
+    }
     try {
       final book = Excel.decodeBytes(bytes);
       final sheet = book.tables['Questions'];
@@ -182,7 +189,7 @@ class ExamExcelImport {
       }
     } catch (_) {
       errors.add(
-        'Could not read this workbook. Use the .xlsx template; legacy .xls and password-protected files are not supported.',
+        'The .xlsx workbook could not be opened. It may be damaged, password-protected, or saved in an unsupported format. Download a fresh template and try again.',
       );
     }
     return ExamImportPreview(rows, errors);

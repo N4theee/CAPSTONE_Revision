@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
 import '../services/exam_beacon_service.dart';
+import '../util/user_error_message.dart';
 import '../ui/exam_ui.dart';
 import '../ui/responsive.dart';
 import '../ui/teacher_attendance_ui.dart';
@@ -56,7 +57,14 @@ class _TeacherExamSessionsScreenState extends State<TeacherExamSessionsScreen> {
           await (widget.prepareBeacon?.call(session, widget.offering) ??
               ExamBeaconService().ensure(session, widget.offering));
         } catch (e) {
-          if (mounted) _toast('Exam Bluetooth is not ready: $e');
+          if (mounted)
+            _toast(
+              userErrorMessage(
+                e,
+                fallback:
+                    'Exam Bluetooth is not ready. Check permissions and Bluetooth, then retry.',
+              ),
+            );
         }
       }
       if (!mounted) return;

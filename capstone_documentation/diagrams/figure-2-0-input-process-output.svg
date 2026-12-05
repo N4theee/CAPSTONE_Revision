@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 568" role="img" aria-labelledby="figure-2-0-input-process-output-title figure-2-0-input-process-output-desc" id="figure-2-0-input-process-output-root">
+<title id="figure-2-0-input-process-output-title">Figure 2.0. Input–Process–Output Diagram</title>
+<desc id="figure-2-0-input-process-output-desc">Three stacked sections show exam inputs, setup and proximity monitoring, and exam records and results. Supporting administration is listed below.</desc>
+  <defs>
+      <style>#figure-2-0-input-process-output-root { color: #25282c; font-family: Arial, sans-serif; }</style>
+  </defs>
+<rect x="0" y="0" width="576" height="568" fill="#fff" stroke="none" stroke-width="1"/>
+<line x1="288" y1="116" x2="288" y2="138" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="288,144 292,136 284,136" fill="#334d68"/>
+<line x1="288" y1="344" x2="288" y2="366" stroke="#334d68" stroke-width="1.6"/>
+<polygon points="288,372 292,364 284,364" fill="#334d68"/>
+<rect x="4" y="4" width="568" height="112" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<rect x="5" y="5" width="566" height="29" fill="#edf1f5" stroke="none" stroke-width="1"/>
+<text x="16" y="25" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#334d68" text-anchor="start">Input</text>
+<text x="16" y="54" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Teacher questions, options, answer keys and point values</text>
+<text x="16" y="76" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Class, exam rules, enrollment, exam code and responses</text>
+<text x="16" y="98" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Teacher BLE beacon signal and RSSI readings</text>
+<rect x="4" y="144" width="568" height="200" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<rect x="5" y="145" width="566" height="29" fill="#334d68" stroke="none" stroke-width="1"/>
+<text x="16" y="165" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#fff" text-anchor="start">Process</text>
+<text x="16" y="196" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Set up the exam</text>
+<text x="16" y="214" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Create the class exam and broadcast the teacher BLE beacon.</text>
+<text x="16" y="236" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Admit the student</text>
+<text x="16" y="254" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Check code, enrollment, registered device and BLE proximity.</text>
+<text x="16" y="276" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Monitor and save progress</text>
+<text x="16" y="294" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Log RSSI, apply a grace period, and record app interruptions.</text>
+<text x="16" y="316" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Recover or finalize</text>
+<text x="16" y="334" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Save answers, check recovery eligibility and grade exams.</text>
+<rect x="4" y="372" width="568" height="120" fill="#fff" stroke="#334d68" stroke-width="1.6"/>
+<rect x="5" y="373" width="566" height="29" fill="#edf1f5" stroke="none" stroke-width="1"/>
+<text x="16" y="393" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#334d68" text-anchor="start">Output</text>
+<text x="16" y="422" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Assigned paper, saved answers, attempt and recovery status</text>
+<text x="16" y="444" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Proximity logs, teacher alerts and app interruption records</text>
+<text x="16" y="466" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Scores, times, rankings, student history and teacher analytics</text>
+<text x="8" y="524" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#25282c" text-anchor="start">Supporting functions</text>
+<text x="8" y="546" font-family="Arial, sans-serif" font-size="15" font-weight="400" fill="#25282c" text-anchor="start">Class attendance, enrollment and device administration</text>
+</svg>

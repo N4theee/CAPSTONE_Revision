@@ -3,11 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 
 class AdminOperationsPanel extends StatefulWidget {
-  const AdminOperationsPanel({super.key, required this.section});
+  const AdminOperationsPanel({
+    super.key,
+    required this.section,
+    required this.adminUsername,
+  });
 
   final int section;
+  final String adminUsername;
 
   @override
   State<AdminOperationsPanel> createState() => _AdminOperationsPanelState();
@@ -18,6 +24,7 @@ class _AdminOperationsPanelState extends State<AdminOperationsPanel> {
   final _nameCtrl = TextEditingController();
   final _userCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+  final _adminPassCtrl = TextEditingController();
   final _maxStudentsCtrl = TextEditingController(text: '30');
   final _subjectCodeCtrl = TextEditingController();
   final _subjectTitleCtrl = TextEditingController();
@@ -77,6 +84,7 @@ class _AdminOperationsPanelState extends State<AdminOperationsPanel> {
     _nameCtrl.dispose();
     _userCtrl.dispose();
     _passCtrl.dispose();
+    _adminPassCtrl.dispose();
     _maxStudentsCtrl.dispose();
     _subjectCodeCtrl.dispose();
     _subjectTitleCtrl.dispose();
@@ -89,24 +97,38 @@ class _AdminOperationsPanelState extends State<AdminOperationsPanel> {
     setState(() => _loading = true);
     try {
       await _db.createTeacherByAdmin(
-        teacherId: '',
         fullName: _nameCtrl.text,
         username: _userCtrl.text,
         password: _passCtrl.text,
+        adminUsername: widget.adminUsername,
+        adminPassword: _adminPassCtrl.text,
         maxStudents: int.tryParse(_maxStudentsCtrl.text.trim()) ?? 30,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Teacher created successfully.')),
       );
+      _passCtrl.clear();
+      _adminPassCtrl.clear();
       await _loadLists();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Create failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback:
+                  'The teacher account could not be created. Please review the details and retry.',
+            ),
+          ),
+        ),
+      );
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        _adminPassCtrl.clear();
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -134,9 +156,17 @@ class _AdminOperationsPanelState extends State<AdminOperationsPanel> {
       await _loadLists();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Create class failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback:
+                  'The class could not be created. Review the details and retry.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _creatingOffering = false);
     }
@@ -250,9 +280,16 @@ class _AdminOperationsPanelState extends State<AdminOperationsPanel> {
       await _loadLists();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Enrollment failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback: 'The student could not be enrolled. Please retry.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _enrolling = false);
     }
@@ -272,9 +309,16 @@ class _AdminOperationsPanelState extends State<AdminOperationsPanel> {
       await _loadLists();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Remove failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback: 'The enrollment could not be removed. Please retry.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _enrolling = false);
     }
@@ -297,9 +341,17 @@ class _AdminOperationsPanelState extends State<AdminOperationsPanel> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Report generation failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback:
+                  'The report could not be generated. Check your filters and retry.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _loadingReport = false);
     }
@@ -494,6 +546,14 @@ class _AdminOperationsPanelState extends State<AdminOperationsPanel> {
                               keyboardType: TextInputType.number,
                               decoration: const InputDecoration(
                                 labelText: 'Max Students (default 30)',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _adminPassCtrl,
+                              obscureText: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Confirm your admin password',
                               ),
                             ),
                             const SizedBox(height: 8),

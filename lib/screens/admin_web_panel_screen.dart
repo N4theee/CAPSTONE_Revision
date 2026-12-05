@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/admin_data_service.dart';
 import '../services/supabase_service.dart';
 import '../util/admin_export.dart';
+import '../util/user_error_message.dart';
 import 'admin_operations_panel.dart';
 import 'admin_record_picker.dart';
 import 'admin_class_form.dart';
@@ -186,6 +187,9 @@ String _cell(AdminRow row, String path) {
   final value = _value(row, path);
   if (path.endsWith('_at')) return _date(value);
   if (path == 'is_active') return value == 'true' ? 'Active' : 'Inactive';
+  if (path == 'alert_type' && value == 'app_background') {
+    return 'Left the app';
+  }
   return value;
 }
 
@@ -378,7 +382,12 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
       }
     } catch (e) {
       if (mounted && request == _request) {
-        setState(() => _error = 'Could not load $_title. Please retry. $e');
+        setState(
+          () => _error = userErrorMessage(
+            e,
+            fallback: 'Could not load $_title. Please retry.',
+          ),
+        );
       }
     } finally {
       if (mounted && request == _request) setState(() => _loading = false);
@@ -894,12 +903,13 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
               spacing: 12,
               runSpacing: 12,
               children: [
-                _quick(
-                  'Create Teacher',
-                  Icons.person_add_alt,
-                  _violet,
-                  () => _operation(0),
-                ),
+                if (widget.user?.role == 'admin')
+                  _quick(
+                    'Create Teacher',
+                    Icons.person_add_alt,
+                    _violet,
+                    () => _operation(0),
+                  ),
                 _quick(
                   'Create Subject',
                   Icons.menu_book,
@@ -1443,15 +1453,11 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                         _page = 0;
                         _status = null;
                         _search.clear();
+                        _filterTeacher = _filterSubject = _filterExam = null;
                       });
                       _load();
                     },
                   ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _operation(3),
-                  icon: const Icon(Icons.filter_alt_outlined),
-                  label: const Text('Attendance report by class'),
                 ),
               ],
             ),
@@ -1538,6 +1544,62 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                         child: const Text('Clear exam filters'),
                       ),
                   ],
+                  if (kind == 'alerts')
+                    AdminRecordPicker(
+                      kind: 'subjects',
+                      label: 'Subject',
+                      value: _filterSubject,
+                      enabled: !_loading,
+                      onChanged: (v) {
+                        setState(() {
+                          _filterSubject = v;
+                          _page = 0;
+                        });
+                        _load();
+                      },
+                    ),
+                  if (kind == 'exams' && _selected == 'reports')
+                    AdminRecordPicker(
+                      kind: 'subjects',
+                      label: 'Subject',
+                      value: _filterSubject,
+                      enabled: !_loading,
+                      onChanged: (v) {
+                        setState(() {
+                          _filterSubject = v;
+                          _page = 0;
+                        });
+                        _load();
+                      },
+                    ),
+                  if (kind == 'alerts' && _filterSubject != null)
+                    TextButton(
+                      onPressed: _loading
+                          ? null
+                          : () {
+                              setState(() {
+                                _filterSubject = null;
+                                _page = 0;
+                              });
+                              _load();
+                            },
+                      child: const Text('Clear subject filter'),
+                    ),
+                  if (kind == 'exams' &&
+                      _selected == 'reports' &&
+                      _filterSubject != null)
+                    TextButton(
+                      onPressed: _loading
+                          ? null
+                          : () {
+                              setState(() {
+                                _filterSubject = null;
+                                _page = 0;
+                              });
+                              _load();
+                            },
+                      child: const Text('Clear subject filter'),
+                    ),
                   if (_statuses.isNotEmpty)
                     SizedBox(
                       width: 180,
@@ -1587,11 +1649,23 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                       },
                       icon: const Icon(Icons.close),
                     ),
-                  if (kind == 'teachers')
+                  if (kind == 'teachers' && widget.user?.role == 'admin')
                     FilledButton.icon(
                       onPressed: () => _operation(0),
                       icon: const Icon(Icons.person_add_alt),
                       label: const Text('Create Teacher'),
+                    ),
+                  if (kind == 'students' && widget.user?.role == 'admin')
+                    FilledButton.icon(
+                      onPressed: _createStudentAccount,
+                      icon: const Icon(Icons.person_add_alt),
+                      label: const Text('Create Student'),
+                    ),
+                  if (kind == 'admins' && widget.user?.role == 'admin')
+                    FilledButton.icon(
+                      onPressed: _createAdminAccount,
+                      icon: const Icon(Icons.admin_panel_settings_outlined),
+                      label: const Text('Create Admin'),
                     ),
                   if (kind == 'classes' &&
                       _selected != 'enrollments' &&
@@ -1671,8 +1745,8 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                                       ),
                               ),
                             DataCell(
-                              Wrap(
-                                spacing: 4,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
                                     tooltip: 'View details',
@@ -1681,7 +1755,13 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                                         : _details(kind, r),
                                     icon: const Icon(
                                       Icons.visibility_outlined,
-                                      size: 18,
+                                      size: 17,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints.tightFor(
+                                      width: 34,
+                                      height: 34,
                                     ),
                                   ),
                                   if ([
@@ -1694,8 +1774,72 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                                       onPressed: () => _editName(kind, r),
                                       icon: const Icon(
                                         Icons.edit_outlined,
-                                        size: 18,
+                                        size: 17,
                                       ),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints:
+                                          const BoxConstraints.tightFor(
+                                            width: 34,
+                                            height: 34,
+                                          ),
+                                    ),
+                                  if (['students', 'teachers'].contains(kind) &&
+                                      widget.user?.role == 'admin')
+                                    IconButton(
+                                      tooltip: 'Delete account',
+                                      onPressed: _loading
+                                          ? null
+                                          : () => _deleteAccount(kind, r),
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        color: Colors.redAccent,
+                                        size: 17,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints:
+                                          const BoxConstraints.tightFor(
+                                            width: 34,
+                                            height: 34,
+                                          ),
+                                    ),
+                                  if (kind == 'records' &&
+                                      widget.user?.role == 'admin')
+                                    IconButton(
+                                      tooltip: 'Delete attendance record',
+                                      onPressed: _loading
+                                          ? null
+                                          : () => _deleteAttendanceRecord(r),
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        color: Colors.redAccent,
+                                        size: 17,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints:
+                                          const BoxConstraints.tightFor(
+                                            width: 34,
+                                            height: 34,
+                                          ),
+                                    ),
+                                  if (kind == 'teachers')
+                                    IconButton(
+                                      tooltip:
+                                          'Manage subject and section assignments in Enrollments',
+                                      onPressed: () => _navigate('enrollments'),
+                                      icon: const Icon(
+                                        Icons.assignment_outlined,
+                                        size: 17,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints:
+                                          const BoxConstraints.tightFor(
+                                            width: 34,
+                                            height: 34,
+                                          ),
                                     ),
                                   if (kind == 'subjects')
                                     IconButton(
@@ -1703,8 +1847,15 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                                       onPressed: () => _editSubject(r),
                                       icon: const Icon(
                                         Icons.edit_outlined,
-                                        size: 18,
+                                        size: 17,
                                       ),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints:
+                                          const BoxConstraints.tightFor(
+                                            width: 34,
+                                            height: 34,
+                                          ),
                                     ),
                                   if (kind == 'classes' &&
                                       _selected != 'enrollments' &&
@@ -1714,8 +1865,15 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                                       onPressed: () => _editClass(r),
                                       icon: const Icon(
                                         Icons.edit_outlined,
-                                        size: 18,
+                                        size: 17,
                                       ),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints:
+                                          const BoxConstraints.tightFor(
+                                            width: 34,
+                                            height: 34,
+                                          ),
                                     ),
                                   if (kind == 'exams')
                                     IconButton(
@@ -1725,8 +1883,15 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                                           : () => _deleteExam(r),
                                       icon: const Icon(
                                         Icons.delete_outline,
-                                        size: 18,
+                                        size: 17,
                                       ),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints:
+                                          const BoxConstraints.tightFor(
+                                            width: 34,
+                                            height: 34,
+                                          ),
                                     ),
                                   if (kind == 'enrollments')
                                     IconButton(
@@ -1734,8 +1899,15 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                                       onPressed: () => _removeEnrollment(r),
                                       icon: const Icon(
                                         Icons.person_remove_outlined,
-                                        size: 18,
+                                        size: 17,
                                       ),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints:
+                                          const BoxConstraints.tightFor(
+                                            width: 34,
+                                            height: 34,
+                                          ),
                                     ),
                                 ],
                               ),
@@ -1844,7 +2016,12 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                   icon: const Icon(Icons.close),
                 ),
               ),
-              Expanded(child: AdminOperationsPanel(section: section)),
+              Expanded(
+                child: AdminOperationsPanel(
+                  section: section,
+                  adminUsername: widget.user?.username ?? '',
+                ),
+              ),
             ],
           ),
         ),
@@ -1907,7 +2084,11 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
                         if (dialog.mounted) {
                           setDialog(() {
                             saving = false;
-                            error = e.toString();
+                            error = userErrorMessage(
+                              e,
+                              fallback:
+                                  'The change could not be saved. Review the information and retry.',
+                            );
                           });
                         }
                       }
@@ -1948,6 +2129,250 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
     name.dispose();
   }
 
+  Future<void> _createStudentAccount() async {
+    final admin = widget.user;
+    if (admin == null || admin.role != 'admin') return;
+    final name = TextEditingController();
+    final email = TextEditingController();
+    final studentNumber = TextEditingController();
+    final password = TextEditingController();
+    final adminPassword = TextEditingController();
+    await _form(
+      'Create Student Account',
+      [
+        _field(name, 'Student full name'),
+        _field(email, 'Email / username'),
+        _field(studentNumber, 'Student number (optional)'),
+        TextField(
+          controller: password,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'Initial password (8+ characters)',
+          ),
+        ),
+        TextField(
+          controller: adminPassword,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'Confirm your admin password',
+          ),
+        ),
+      ],
+      () async {
+        if (name.text.trim().isEmpty || email.text.trim().isEmpty) {
+          throw Exception('Enter the student name and email address.');
+        }
+        if (password.text.length < 8) {
+          throw Exception('Use a password with at least 8 characters.');
+        }
+        await _db.createStudentByAdmin(
+          adminUsername: admin.username,
+          adminPassword: adminPassword.text,
+          fullName: name.text,
+          email: email.text,
+          studentNumber: studentNumber.text,
+          newPassword: password.text,
+        );
+      },
+    );
+    name.dispose();
+    email.dispose();
+    studentNumber.dispose();
+    password.dispose();
+    adminPassword.dispose();
+  }
+
+  Future<void> _createAdminAccount() async {
+    final admin = widget.user;
+    if (admin == null || admin.role != 'admin') return;
+    final name = TextEditingController();
+    final email = TextEditingController();
+    final password = TextEditingController();
+    final adminPassword = TextEditingController();
+    await _form(
+      'Create Admin Account',
+      [
+        _field(name, 'Administrator full name'),
+        _field(email, 'Admin username / email'),
+        TextField(
+          controller: password,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'Initial password (8+ characters)',
+          ),
+        ),
+        TextField(
+          controller: adminPassword,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'Confirm your admin password',
+          ),
+        ),
+      ],
+      () async {
+        if (name.text.trim().isEmpty || email.text.trim().isEmpty) {
+          throw Exception('Enter the administrator name and username.');
+        }
+        if (password.text.length < 8) {
+          throw Exception('Use a password with at least 8 characters.');
+        }
+        await _db.createAdminByAdmin(
+          adminUsername: admin.username,
+          adminPassword: adminPassword.text,
+          fullName: name.text,
+          email: email.text,
+          newPassword: password.text,
+        );
+      },
+    );
+    name.dispose();
+    email.dispose();
+    password.dispose();
+    adminPassword.dispose();
+  }
+
+  Future<void> _deleteAccount(String kind, AdminRow row) async {
+    final admin = widget.user;
+    if (admin == null || admin.role != 'admin') return;
+    final password = TextEditingController();
+    final role = kind == 'teachers' ? 'teacher' : 'student';
+    final name = _value(row, 'full_name');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete account access?'),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Deactivate $role account for $name? Their login will be disabled and account details will be anonymized. Attendance, exams, and other historical records will be retained.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: password,
+                obscureText: true,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Enter your admin password to approve',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Approve and deactivate'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      password.dispose();
+      return;
+    }
+    try {
+      await _db.deleteAccountWithAdminApproval(
+        role: role,
+        accountId: '${row['id']}',
+        adminUsername: admin.username,
+        adminPassword: password.text,
+      );
+      if (!mounted) return;
+      _toast('$role account deactivated; history retained.');
+      await _load();
+    } catch (e) {
+      if (mounted)
+        _toast(
+          userErrorMessage(
+            e,
+            fallback: 'The account could not be deleted. Please retry.',
+          ),
+        );
+    } finally {
+      password.dispose();
+    }
+  }
+
+  Future<void> _deleteAttendanceRecord(AdminRow row) async {
+    final admin = widget.user;
+    if (admin == null || admin.role != 'admin') return;
+    final password = TextEditingController();
+    final student = _value(row, 'students.full_name', fallback: 'this student');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete attendance record?'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Delete the attendance entry for $student? This action cannot be undone.',
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: password,
+                obscureText: true,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Enter your admin password to approve',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Approve and delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      password.dispose();
+      return;
+    }
+    try {
+      await _db.deleteAttendanceRecordWithAdminApproval(
+        recordId: '${row['id']}',
+        adminUsername: admin.username,
+        adminPassword: password.text,
+      );
+      if (!mounted) return;
+      _toast('Attendance record deleted.');
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        _toast(
+          userErrorMessage(
+            e,
+            fallback:
+                'The attendance record could not be deleted. Please retry.',
+          ),
+        );
+      }
+    } finally {
+      password.dispose();
+    }
+  }
+
   Future<void> _editSubject([AdminRow? row]) async {
     final code = TextEditingController(
       text: row == null ? '' : _value(row, 'subject_code', fallback: ''),
@@ -1957,7 +2382,17 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
     );
     await _form(
       row == null ? 'Create Subject' : 'Edit Subject',
-      [_field(code, 'Subject code'), _field(title, 'Subject title')],
+      [
+        if (row == null)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text(
+              'Add the subject to the catalog here. To use it in a curriculum, open Enrollments, select a draft curriculum, and choose Add subject.',
+            ),
+          ),
+        _field(code, 'Subject code'),
+        _field(title, 'Subject title'),
+      ],
       () async {
         if (code.text.trim().isEmpty || title.text.trim().isEmpty) {
           throw Exception('Enter both code and title.');
@@ -2043,12 +2478,24 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
       uuid.dispose();
       name.dispose();
     } catch (e) {
-      _toast('Could not edit class: $e');
+      _toast(
+        userErrorMessage(
+          e,
+          fallback:
+              'The class could not be updated. Review the information and retry.',
+        ),
+      );
     }
   }
 
   Future<void> _deleteExam(AdminRow row) async {
-    if(!await ensureExamAccess(context,role:'admin',actorId:widget.user?.linkedId)||!mounted)return;
+    if (!await ensureExamAccess(
+          context,
+          role: 'admin',
+          actorId: widget.user?.linkedId,
+        ) ||
+        !mounted)
+      return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -2078,7 +2525,12 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        _toast('Could not delete exam: $e');
+        _toast(
+          userErrorMessage(
+            e,
+            fallback: 'The exam could not be deleted. Please retry.',
+          ),
+        );
       }
     }
   }
@@ -2111,7 +2563,12 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
       );
       if (mounted) await _load();
     } catch (e) {
-      _toast('Could not remove enrollment: $e');
+      _toast(
+        userErrorMessage(
+          e,
+          fallback: 'The enrollment could not be removed. Please retry.',
+        ),
+      );
     }
   }
 
@@ -2152,6 +2609,9 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
           page: page++,
           size: 500,
           status: status,
+          teacherId: _filterTeacher?['id'] as String?,
+          subjectId: _filterSubject?['id'] as String?,
+          examId: _filterExam?['id'] as String?,
           from: range?.start,
           to: range?.end.add(const Duration(days: 1)),
         );
@@ -2179,7 +2639,12 @@ class _AdminWebPanelScreenState extends State<AdminWebPanelScreen> {
       );
       _toast('Report downloaded.');
     } catch (e) {
-      _toast('Could not export report: $e');
+      _toast(
+        userErrorMessage(
+          e,
+          fallback: 'The report could not be exported. Please retry.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -2379,7 +2844,12 @@ class _AdminDetailsState extends State<_AdminDetails> {
       if (mounted && request == _request) setState(() => _related = rows);
     } catch (e) {
       if (mounted && request == _request) {
-        setState(() => _error = 'Could not load related records: $e');
+        setState(
+          () => _error = userErrorMessage(
+            e,
+            fallback: 'Could not load related records. Please retry.',
+          ),
+        );
       }
     } finally {
       if (mounted && request == _request) setState(() => _loading = false);

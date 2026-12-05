@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/admin_data_service.dart';
 import '../services/section_enrollment_service.dart';
+import '../util/user_error_message.dart';
 import 'admin_record_picker.dart';
 
 String _nested(AdminRow row, String relation, String field) =>
@@ -110,7 +111,10 @@ class _AdminSectionEnrollmentState extends State<AdminSectionEnrollment> {
             e is PostgrestException &&
                 (e.code == '42P01' || e.code == 'PGRST205')
             ? 'Section enrollment setup is missing. Apply section_enrollment.sql and section_curriculum_drafts.sql in Supabase.'
-            : 'Could not load section enrollment. $e';
+            : userErrorMessage(
+                e,
+                fallback: 'Could not load section enrollment. Please retry.',
+              );
       }
     } finally {
       if (mounted && request == _request) setState(() => _busy = false);
@@ -180,12 +184,22 @@ class _AdminSectionEnrollmentState extends State<AdminSectionEnrollment> {
       _error = null;
     });
     try {
-      await _service.command(
-        action,
-        data,
-        username: credentials.$1,
-        password: credentials.$2,
-      );
+      if (action == 'reassign_closed_teacher') {
+        await _service.reassignClosedTeacher(
+          username: credentials.$1,
+          password: credentials.$2,
+          termId: '${data['term_id']}',
+          subjectId: '${data['subject_id']}',
+          teacherId: '${data['teacher_id']}',
+        );
+      } else {
+        await _service.command(
+          action,
+          data,
+          username: credentials.$1,
+          password: credentials.$2,
+        );
+      }
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -195,9 +209,10 @@ class _AdminSectionEnrollmentState extends State<AdminSectionEnrollment> {
     } catch (e) {
       if (mounted) {
         setState(
-          () => _error = e is PostgrestException
-              ? e.message
-              : 'Could not save. Please retry.',
+          () => _error = userErrorMessage(
+            e,
+            fallback: 'Could not save this change. Please retry.',
+          ),
         );
       }
       return false;
@@ -683,7 +698,7 @@ class _AdminSectionEnrollmentState extends State<AdminSectionEnrollment> {
                                 builder: (ctx) => AlertDialog(
                                   title: const Text('Close this semester?'),
                                   content: const Text(
-                                    'Its classes will leave the active dashboards. Attendance, exam and enrollment history will be preserved. Set up the next semester separately.',
+                                    'This semester will leave active dashboards. Attendance and exam history will be preserved. You can still update its teacher assignments with administrator approval, and set up the next semester separately.',
                                   ),
                                   actions: [
                                     TextButton(
@@ -707,9 +722,9 @@ class _AdminSectionEnrollmentState extends State<AdminSectionEnrollment> {
                             },
                       child: const Text('Close semester'),
                     ),
-                  if (_term?['ready'] == true)
+                  if (_term?['ready'] == true && _term?['closed'] != true)
                     const Text(
-                      'Ready assignments are frozen to preserve attendance, beacon and exam ownership.',
+                      'Teacher assignments are locked while this semester is open. Close it to update assignments with administrator approval. Historical attendance and exams stay linked to their original class.',
                     ),
                   for (final s in _subjects)
                     Card(
@@ -744,14 +759,22 @@ class _AdminSectionEnrollmentState extends State<AdminSectionEnrollment> {
                                           'full_name': teacher['full_name'],
                                         },
                                   allowClear: false,
-                                  enabled: !_busy && _term?['ready'] != true,
+                                  enabled:
+                                      !_busy &&
+                                      (_term?['closed'] == true ||
+                                          _term?['ready'] != true),
                                   onChanged: (v) async {
                                     if (v != null &&
-                                        await _command('assign_teacher', {
-                                          'term_id': _term!['id'],
-                                          'subject_id': s['subject_id'],
-                                          'teacher_id': v['id'],
-                                        })) {
+                                        await _command(
+                                          _term?['closed'] == true
+                                              ? 'reassign_closed_teacher'
+                                              : 'assign_teacher',
+                                          {
+                                            'term_id': _term!['id'],
+                                            'subject_id': s['subject_id'],
+                                            'teacher_id': v['id'],
+                                          },
+                                        )) {
                                       await _load();
                                     }
                                   },
@@ -1005,7 +1028,9 @@ class _AdminSectionEnrollmentState extends State<AdminSectionEnrollment> {
             future: _service.existingEnrollments(ids),
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return Text('Could not load enrollments: ${snapshot.error}');
+                return const Text(
+                  'Could not load enrollments. Refresh this section and retry.',
+                );
               }
               if (!snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
@@ -1122,7 +1147,13 @@ class _SchoolChoiceDialogState extends State<_SchoolChoiceDialog> {
       final r = await widget.load(_page);
       if (mounted) setState(() => _rows = r);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Could not load choices: $e');
+      if (mounted)
+        setState(
+          () => _error = userErrorMessage(
+            e,
+            fallback: 'Could not load choices. Please retry.',
+          ),
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1254,7 +1285,13 @@ class _SectionPlacementFormState extends State<_SectionPlacementForm> {
       );
       if (_terms.isNotEmpty) await _selectTerm(_terms.first);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Could not load section: $e');
+      if (mounted)
+        setState(
+          () => _error = userErrorMessage(
+            e,
+            fallback: 'Could not load this section. Please retry.',
+          ),
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1271,7 +1308,13 @@ class _SectionPlacementFormState extends State<_SectionPlacementForm> {
       final rows = await widget.service.assignments('${term['id']}');
       if (mounted) setState(() => _assignments = rows);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Could not load subjects: $e');
+      if (mounted)
+        setState(
+          () => _error = userErrorMessage(
+            e,
+            fallback: 'Could not load subjects. Please retry.',
+          ),
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }

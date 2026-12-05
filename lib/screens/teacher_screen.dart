@@ -8,6 +8,7 @@ import '../services/ble_service.dart';
 import '../services/supabase_service.dart';
 import '../ui/responsive.dart';
 import '../util/db_timestamptz.dart';
+import '../util/user_error_message.dart';
 
 class TeacherScreen extends StatefulWidget {
   const TeacherScreen({
@@ -110,7 +111,12 @@ class _TeacherScreenState extends State<TeacherScreen>
       await _refresh();
     } catch (e) {
       setState(() => _loading = false);
-      _toast('Error starting session: $e');
+      _toast(
+        userErrorMessage(
+          e,
+          fallback: 'Could not start attendance. Please retry.',
+        ),
+      );
     }
   }
 
@@ -132,7 +138,12 @@ class _TeacherScreenState extends State<TeacherScreen>
       });
     } catch (e) {
       setState(() => _loading = false);
-      _toast('Error ending session: $e');
+      _toast(
+        userErrorMessage(
+          e,
+          fallback: 'Could not end attendance. Please retry.',
+        ),
+      );
     }
   }
 

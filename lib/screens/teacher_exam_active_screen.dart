@@ -10,6 +10,7 @@ import '../services/supabase_service.dart';
 import '../ui/exam_ui.dart';
 import '../ui/responsive.dart';
 import '../ui/teacher_attendance_ui.dart';
+import '../util/user_error_message.dart';
 import 'teacher_exam_monitoring_screen.dart';
 
 class TeacherExamActiveScreen extends StatefulWidget {
@@ -79,7 +80,14 @@ class _TeacherExamActiveScreenState extends State<TeacherExamActiveScreen> {
     try {
       await _beacon.ensure(_session, widget.offering);
     } catch (e) {
-      if (mounted) _toast('Students cannot join yet: $e');
+      if (mounted)
+        _toast(
+          userErrorMessage(
+            e,
+            fallback:
+                'Students cannot join yet. Check the exam setup and retry.',
+          ),
+        );
     }
   }
 
@@ -128,9 +136,19 @@ class _TeacherExamActiveScreenState extends State<TeacherExamActiveScreen> {
       await action();
       await _reloadSession();
     } on ExamServiceException catch (e) {
-      _toast(e.message);
+      _toast(
+        userErrorMessage(
+          e.message,
+          fallback: 'Could not update the exam. Please retry.',
+        ),
+      );
     } catch (e) {
-      _toast(e.toString());
+      _toast(
+        userErrorMessage(
+          e,
+          fallback: 'Could not update the exam. Please retry.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -149,7 +167,13 @@ class _TeacherExamActiveScreenState extends State<TeacherExamActiveScreen> {
       await _reloadSession();
       _toast('Exam is now active. Share the code with students.');
     } catch (e) {
-      if (mounted) _toast('Could not start exam: $e');
+      if (mounted)
+        _toast(
+          userErrorMessage(
+            e,
+            fallback: 'Could not start the exam. Please retry.',
+          ),
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -389,7 +413,14 @@ class _TeacherExamActiveScreenState extends State<TeacherExamActiveScreen> {
                             await _ensureBeacon();
                             _toast('Exam resumed.');
                           } catch (e) {
-                            if (mounted) _toast('Could not resume exam: $e');
+                            if (mounted)
+                              _toast(
+                                userErrorMessage(
+                                  e,
+                                  fallback:
+                                      'Could not resume the exam. Please retry.',
+                                ),
+                              );
                           } finally {
                             if (mounted) setState(() => _busy = false);
                           }

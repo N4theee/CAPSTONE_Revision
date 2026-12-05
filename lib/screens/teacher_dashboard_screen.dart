@@ -1,4 +1,5 @@
 import '../services/exam_access_service.dart';
+import '../services/device_identity_service.dart';
 import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
@@ -113,6 +114,23 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   }
 
   Future<void> _signOut() async {
+    try {
+      final identity = await DeviceIdentityService().getDeviceIdentity();
+      await _db.signOutTeacherDevice(
+        teacherId: widget.user.linkedId,
+        identity: identity,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not end this teacher session. Check your connection and retry.',
+          ),
+        ),
+      );
+      return;
+    }
     await ExamBeaconService().stop();
     await ExamAccessService().clear();
     if (!mounted) return;

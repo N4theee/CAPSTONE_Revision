@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../services/ble_service.dart';
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import '../ui/exam_ui.dart';
 import '../ui/responsive.dart';
 import '../ui/student_attendance_ui.dart';
@@ -199,7 +200,14 @@ class _StudentExamMonitoringScreenState
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not refresh exam result: $e')),
+          SnackBar(
+            content: Text(
+              userErrorMessage(
+                e,
+                fallback: 'Could not refresh the exam result. Please retry.',
+              ),
+            ),
+          ),
         );
       }
     }

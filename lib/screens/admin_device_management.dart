@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/admin_data_service.dart';
 import '../services/device_management_service.dart';
+import '../util/user_error_message.dart';
 import 'admin_record_picker.dart';
 
 class AdminDeviceManagement extends StatefulWidget {
@@ -32,9 +33,10 @@ class _AdminDeviceManagementState extends State<AdminDeviceManagement> {
       e is PostgrestException &&
           ['PGRST202', 'PGRST205', '42P01'].contains(e.code)
       ? 'Device Management setup is missing. Apply device_management.sql in Supabase, then retry.'
-      : e is PostgrestException
-      ? e.message
-      : 'Could not complete the request. Please retry.';
+      : userErrorMessage(
+          e,
+          fallback: 'Could not complete the request. Please retry.',
+        );
 
   Future<void> _loadDevices() async {
     final student = _student;
@@ -318,9 +320,10 @@ class _DeviceAuthorizationDialogState
           _error =
               e is PostgrestException && ['PGRST202', '42P01'].contains(e.code)
               ? 'Device Management setup is missing. Apply device_management.sql in Supabase.'
-              : e is PostgrestException
-              ? e.message
-              : 'Request failed. Please retry.';
+              : userErrorMessage(
+                  e,
+                  fallback: 'The request could not be completed. Please retry.',
+                );
         });
       }
     }

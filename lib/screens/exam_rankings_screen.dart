@@ -2,6 +2,7 @@ import 'exam_access_dialog.dart';
 import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import '../ui/exam_ui.dart';
 import '../ui/adaptive_layout.dart';
 import '../ui/teacher_attendance_ui.dart';
@@ -104,15 +105,29 @@ class _ExamRankingsScreenState extends State<ExamRankingsScreen> {
     } on ExamServiceException catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e.message,
+              fallback: 'Could not delete the exam. Please retry.',
+            ),
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not delete exam: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback: 'Could not delete the exam. Please retry.',
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -167,14 +182,28 @@ class _ExamRankingsScreenState extends State<ExamRankingsScreen> {
       );
     } on ExamServiceException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e.message,
+              fallback: 'Could not clear exam rankings. Please retry.',
+            ),
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not clear rankings: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            userErrorMessage(
+              e,
+              fallback: 'Could not clear rankings. Please retry.',
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -193,7 +222,10 @@ class _ExamRankingsScreenState extends State<ExamRankingsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = userErrorMessage(
+          e,
+          fallback: 'Could not load rankings. Please retry.',
+        );
         _loading = false;
       });
     }

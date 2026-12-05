@@ -9,6 +9,7 @@ import 'exam_library_screen.dart';
 import 'exam_import_dialog.dart';
 import '../services/exam_beacon_service.dart';
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import '../ui/exam_ui.dart';
 import '../ui/responsive.dart';
 import '../ui/teacher_attendance_ui.dart';
@@ -173,7 +174,12 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
     try {
       ExamService.validateQuestionDrafts(_questions);
     } catch (e) {
-      _toast('$e');
+      _toast(
+        userErrorMessage(
+          e,
+          fallback: 'The question could not be added. Please retry.',
+        ),
+      );
       return false;
     }
     final n = _drawCount;
@@ -219,7 +225,13 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
         _toast('Template and questions saved to this subject library.');
       }
     } catch (e) {
-      if (mounted) _toast('Could not save template: $e');
+      if (mounted)
+        _toast(
+          userErrorMessage(
+            e,
+            fallback: 'Could not save the exam template. Please retry.',
+          ),
+        );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -358,7 +370,12 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
     try {
       ExamService.validateQuestionDrafts(_questions);
     } on ExamServiceException catch (e) {
-      _toast(e.message);
+      _toast(
+        userErrorMessage(
+          e.message,
+          fallback: 'The question is invalid. Review it and try again.',
+        ),
+      );
       return;
     }
 
@@ -391,7 +408,7 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
         } catch (e) {
           await ExamBeaconService().stop(sessionId: session.id);
           readinessError =
-              'Exam saved but not started: $e. Open Exam Active to retry.';
+              'Exam saved but not started. Open Exam Active to retry.';
         }
       }
       if (!mounted) return;
@@ -406,11 +423,21 @@ class _CreateExamSessionScreenState extends State<CreateExamSessionScreen> {
     } on ExamServiceException catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      _toast(e.message);
+      _toast(
+        userErrorMessage(
+          e.message,
+          fallback: 'Could not create or start the exam. Please retry.',
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      _toast('Could not create exam: $e');
+      _toast(
+        userErrorMessage(
+          e,
+          fallback: 'Could not create the exam. Please retry.',
+        ),
+      );
     }
   }
 

@@ -107,6 +107,58 @@ class TeacherSessionHistoryItem {
   final bool isActive;
 }
 
+class TeacherExamAttemptHistoryItem {
+  const TeacherExamAttemptHistoryItem({
+    required this.studentId,
+    required this.studentName,
+    required this.status,
+    required this.percentageScore,
+    required this.completionSeconds,
+    required this.violationCount,
+    required this.startedAt,
+    this.endedAt,
+    this.submittedAt,
+  });
+
+  final String studentId;
+  final String studentName;
+  final String status;
+  final double percentageScore;
+  final int? completionSeconds;
+  final int violationCount;
+  final DateTime startedAt;
+  final DateTime? endedAt;
+  final DateTime? submittedAt;
+
+  DateTime? get finishedAt => submittedAt ?? endedAt;
+  bool get isFinished =>
+      status == 'completed' || status == 'auto_ended' || status == 'flagged';
+}
+
+class TeacherExamHistoryItem {
+  const TeacherExamHistoryItem({
+    required this.sessionId,
+    required this.examTitle,
+    required this.subjectCode,
+    required this.subjectTitle,
+    required this.section,
+    required this.status,
+    required this.startedAt,
+    required this.endsAt,
+    required this.attempts,
+  });
+
+  final String sessionId;
+  final String examTitle;
+  final String subjectCode;
+  final String subjectTitle;
+  final String section;
+  final String status;
+  final DateTime startedAt;
+  final DateTime? endsAt;
+  final List<TeacherExamAttemptHistoryItem> attempts;
+}
+
 class SessionAttendanceDetailItem {
   const SessionAttendanceDetailItem({
     required this.studentId,
@@ -312,6 +364,55 @@ class SupabaseService {
     );
   }
 
+  /// Teacher login guarded by a single active app installation per account.
+  Future<AppUser?> loginTeacherWithDevice({
+    required String username,
+    required String password,
+    required DeviceIdentity identity,
+  }) async {
+    final raw = await _db.rpc(
+      'app_teacher_login_with_device',
+      params: {
+        'p_username': username.trim(),
+        'p_password': password.trim(),
+        'p_device_uuid': identity.deviceUuid.trim(),
+        'p_device_name': identity.deviceName.trim(),
+        'p_device_fingerprint': identity.deviceFingerprint.trim(),
+      },
+    );
+    if (raw is! List || raw.isEmpty) return null;
+    final row = raw.first as Map<String, dynamic>;
+    await ExamAccessService().clear();
+    try {
+      await ExamAccessService().signIn(
+        role: 'teacher',
+        username: username,
+        password: password,
+      );
+    } catch (_) {
+      /* Exam access can be configured separately. */
+    }
+    return AppUser(
+      role: row['role'] as String,
+      linkedId: row['linked_id'] as String,
+      fullName: row['full_name'] as String,
+      username: row['username'] as String,
+    );
+  }
+
+  Future<void> signOutTeacherDevice({
+    required String teacherId,
+    required DeviceIdentity identity,
+  }) async {
+    await _db.rpc(
+      'teacher_sign_out_device',
+      params: {
+        'p_teacher_id': teacherId.trim(),
+        'p_device_uuid': identity.deviceUuid.trim(),
+      },
+    );
+  }
+
   /// Student login with device binding (RPC `app_student_login_with_device`).
   Future<AppUser?> loginStudentWithDevice({
     required String username,
@@ -460,6 +561,7 @@ class SupabaseService {
     final rows = await _db
         .from('students')
         .select('id, full_name, student_number')
+        .isFilter('deleted_at', null)
         .order('full_name');
     return rows
         .map(
@@ -488,6 +590,7 @@ class SupabaseService {
     final rows = await _db
         .from('teachers')
         .select('id, full_name')
+        .isFilter('deleted_at', null)
         .order('full_name');
     return rows
         .map(
@@ -500,33 +603,99 @@ class SupabaseService {
   }
 
   Future<String> createTeacherByAdmin({
-    required String teacherId,
     required String fullName,
     required String username,
     required String password,
+    required String adminUsername,
+    required String adminPassword,
     int maxStudents = 30,
   }) async {
-    final params = {
-      'p_teacher_id': teacherId.trim(),
-      'p_full_name': fullName.trim(),
-      'p_username': username.trim(),
-      'p_password': password.trim(),
-      'p_max_students': maxStudents,
-    };
-    try {
-      final result = await _db.rpc(
-        'admin_create_teacher_account',
-        params: params,
-      );
-      return result as String;
-    } on PostgrestException catch (e) {
-      if (e.code == 'PGRST202') {
-        throw Exception(
-          'Database function missing. Run latest SQL schema and reload PostgREST cache.',
-        );
-      }
-      rethrow;
-    }
+    final result = await _db.rpc(
+      'admin_create_teacher_account_verified',
+      params: {
+        'p_admin_username': adminUsername.trim(),
+        'p_admin_password': adminPassword,
+        'p_full_name': fullName.trim(),
+        'p_email': username.trim(),
+        'p_new_password': password,
+        'p_max_students': maxStudents,
+      },
+    );
+    return result as String;
+  }
+
+  Future<String> createStudentByAdmin({
+    required String adminUsername,
+    required String adminPassword,
+    required String fullName,
+    required String email,
+    required String studentNumber,
+    required String newPassword,
+  }) async {
+    final result = await _db.rpc(
+      'admin_create_student_account',
+      params: {
+        'p_admin_username': adminUsername.trim(),
+        'p_admin_password': adminPassword,
+        'p_full_name': fullName.trim(),
+        'p_email': email.trim(),
+        'p_student_number': studentNumber.trim(),
+        'p_new_password': newPassword,
+      },
+    );
+    return result as String;
+  }
+
+  Future<String> createAdminByAdmin({
+    required String adminUsername,
+    required String adminPassword,
+    required String fullName,
+    required String email,
+    required String newPassword,
+  }) async {
+    final result = await _db.rpc(
+      'admin_create_admin_account_verified',
+      params: {
+        'p_admin_username': adminUsername.trim(),
+        'p_admin_password': adminPassword,
+        'p_full_name': fullName.trim(),
+        'p_email': email.trim(),
+        'p_new_password': newPassword,
+      },
+    );
+    return result as String;
+  }
+
+  Future<void> deleteAccountWithAdminApproval({
+    required String role,
+    required String accountId,
+    required String adminUsername,
+    required String adminPassword,
+  }) async {
+    await _db.rpc(
+      'admin_delete_account_verified',
+      params: {
+        'p_admin_username': adminUsername.trim(),
+        'p_admin_password': adminPassword,
+        'p_account_role': role,
+        'p_account_id': accountId,
+      },
+    );
+  }
+
+  Future<void> deleteAttendanceRecordWithAdminApproval({
+    required String recordId,
+    required String adminUsername,
+    required String adminPassword,
+  }) async {
+    await _db.rpc(
+      'admin_delete_attendance_record_verified',
+      params: {
+        'p_admin_username': adminUsername.trim(),
+        'p_admin_password': adminPassword,
+        'p_record_id': recordId,
+      },
+    );
   }
 
   Future<void> createSubjectOfferingByAdmin({
@@ -1184,6 +1353,86 @@ class SupabaseService {
         startedAt: parseDbTimestamptzToLocal(map['started_at']),
         endedAt: endedAt,
         isActive: (map['is_active'] as bool?) ?? false,
+      );
+    }).toList();
+  }
+
+  Future<List<TeacherExamHistoryItem>> getTeacherExamHistory(
+    String teacherId,
+  ) async {
+    final rows = await _db.rpc(
+      'exam_teacher_exam_history',
+      params: {
+        'p_token': await ExamAccessService().requireToken(
+          role: 'teacher',
+          actorId: teacherId,
+        ),
+      },
+    );
+    if (rows is! List) return [];
+
+    return rows.map((raw) {
+      final row = Map<String, dynamic>.from(raw as Map);
+      final offering = row['subject_offerings'] is Map
+          ? Map<String, dynamic>.from(row['subject_offerings'] as Map)
+          : <String, dynamic>{};
+      final subject = offering['subjects'] is Map
+          ? Map<String, dynamic>.from(offering['subjects'] as Map)
+          : <String, dynamic>{};
+      final section = offering['sections'] is Map
+          ? Map<String, dynamic>.from(offering['sections'] as Map)
+          : <String, dynamic>{};
+      final attempts = (row['exam_attempts'] as List? ?? []).map((rawAttempt) {
+        final attempt = Map<String, dynamic>.from(rawAttempt as Map);
+        final student = attempt['students'] is Map
+            ? Map<String, dynamic>.from(attempt['students'] as Map)
+            : <String, dynamic>{};
+        final started = parseDbTimestamptzToLocal(attempt['started_at']);
+        final endedAt = attempt['ended_at'] == null
+            ? null
+            : parseDbTimestamptzToLocal(attempt['ended_at']);
+        final submittedAt = attempt['submitted_at'] == null
+            ? null
+            : parseDbTimestamptzToLocal(attempt['submitted_at']);
+        return TeacherExamAttemptHistoryItem(
+          studentId: '${attempt['student_id'] ?? ''}',
+          studentName: '${student['full_name'] ?? 'Student'}',
+          status: '${attempt['status'] ?? 'in_progress'}',
+          percentageScore:
+              (attempt['percentage_score'] as num?)?.toDouble() ??
+              (attempt['exam_score'] as num?)?.toDouble() ??
+              0,
+          completionSeconds: (attempt['completion_seconds'] as num?)?.toInt(),
+          violationCount: (attempt['violation_count'] as num?)?.toInt() ?? 0,
+          startedAt: started,
+          endedAt: endedAt,
+          submittedAt: submittedAt,
+        );
+      }).toList();
+      attempts.sort((a, b) {
+        final byScore = b.percentageScore.compareTo(a.percentageScore);
+        if (byScore != 0) return byScore;
+        final byTime = (a.completionSeconds ?? 0x7fffffff).compareTo(
+          b.completionSeconds ?? 0x7fffffff,
+        );
+        return byTime != 0
+            ? byTime
+            : a.violationCount.compareTo(b.violationCount);
+      });
+      return TeacherExamHistoryItem(
+        sessionId: '${row['id'] ?? ''}',
+        examTitle: '${row['exam_title'] ?? 'Untitled exam'}',
+        subjectCode: '${subject['subject_code'] ?? 'SUBJECT'}',
+        subjectTitle: '${subject['subject_title'] ?? ''}',
+        section: '${section['section_name'] ?? 'N/A'}',
+        status: '${row['status'] ?? ''}',
+        startedAt: row['starts_at'] == null
+            ? parseDbTimestamptzToLocal(row['created_at'])
+            : parseDbTimestamptzToLocal(row['starts_at']),
+        endsAt: row['ends_at'] == null
+            ? null
+            : parseDbTimestamptzToLocal(row['ends_at']),
+        attempts: attempts,
       );
     }).toList();
   }

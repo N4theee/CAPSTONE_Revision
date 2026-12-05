@@ -13,6 +13,7 @@ import '../services/supabase_service.dart';
 import '../ui/responsive.dart';
 import '../ui/student_attendance_ui.dart';
 import '../util/db_timestamptz.dart';
+import '../util/user_error_message.dart';
 
 class StudentScreen extends StatefulWidget {
   const StudentScreen({
@@ -277,12 +278,23 @@ class _StudentScreenState extends State<StudentScreen>
       } else if (msg.contains('Attendance session has ended')) {
         _toast('Attendance session has ended.');
       } else {
-        _toast('Error: $msg');
+        _toast(
+          userErrorMessage(
+            e,
+            fallback: 'Attendance could not be recorded. Please retry.',
+          ),
+        );
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _toast('Error: $e');
+      _toast(
+        userErrorMessage(
+          e,
+          fallback:
+              'The attendance action could not be completed. Please retry.',
+        ),
+      );
     }
   }
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../util/user_error_message.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/exam_access_service.dart';
 import '../services/local_session_service.dart';
@@ -69,9 +70,10 @@ class _ExamAccessDialogState extends State<_ExamAccessDialog> {
           _pass.clear();
           _error = e is PostgrestException && e.code == 'PGRST202'
               ? 'Exam library setup is missing. Apply exam_library.sql in Supabase.'
-              : e is PostgrestException
-              ? e.message
-              : '$e';
+              : userErrorMessage(
+                  e,
+                  fallback: 'Could not verify exam access. Please retry.',
+                );
         });
       }
     }

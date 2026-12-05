@@ -1,8 +1,7 @@
 class AppConfig {
   // ── Supabase ──────────────────────────────────────────────
-  static const String supabaseUrl = 'https://stxqefcjhrrriazoqjev.supabase.co';
-  static const String supabaseKey =
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN0eHFlZmNqaHJycmlhem9xamV2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk3Mjk1MjQsImV4cCI6MjA5NTMwNTUyNH0.ePsxYpI-oKraEIGuZl4P0uEu2kp6ET6x42_Z-d_DEMA'; // paste from Step 4
+  static const String supabaseUrl = 'https://uioreibcgjaouxjhjacs.supabase.co';
+  static const String supabaseKey ='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpb3JlaWJjZ2phb3V4amhqYWNzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwNTkyMjQsImV4cCI6MjExMTYzNTIyNH0.pwxHXNa4oQ9oJpYCYz0Wa0uhx2RVJPt288YNS-XCaY0'; // paste from Step 4
 
   // RSSI threshold for proximity
   // -60 = very close (1-2m)

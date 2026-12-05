@@ -5,6 +5,7 @@ import '../ui/adaptive_layout.dart';
 import 'package:flutter/material.dart';
 
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import '../ui/exam_ui.dart';
 import '../ui/responsive.dart';
 import '../ui/student_attendance_ui.dart';
@@ -295,13 +296,20 @@ class _TakeExamScreenState extends State<TakeExamScreen>
     } on ExamServiceException catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.message;
+        _error = userErrorMessage(
+          e.message,
+          fallback: 'Could not load the exam questions. Please retry.',
+        );
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = userErrorMessage(
+          e,
+          fallback:
+              'Your answer could not be saved yet. Check your connection and retry.',
+        );
         _loading = false;
       });
     }
@@ -440,11 +448,23 @@ class _TakeExamScreenState extends State<TakeExamScreen>
     } on ExamServiceException catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      _toast(e.message);
+      _toast(
+        userErrorMessage(
+          e.message,
+          fallback:
+              'Could not submit your exam. Check your connection and retry.',
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      _toast('Submit failed: $e');
+      _toast(
+        userErrorMessage(
+          e,
+          fallback:
+              'Your exam could not be submitted. Check your connection and retry.',
+        ),
+      );
     }
   }
 

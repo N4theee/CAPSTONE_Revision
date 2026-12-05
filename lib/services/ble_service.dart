@@ -132,7 +132,17 @@ enum _BleScanMode { none, attendance, exam, join }
 class BleService {
   static final BleService _i = BleService._();
   factory BleService() => _i;
-  BleService._();
+  BleService._() : _examScanResults = null, _now = DateTime.now;
+
+  /// Creates an isolated exam monitor driven by a scan stream and clock.
+  @visibleForTesting
+  BleService.withExamScanResults(
+    Stream<List<ScanResult>> results, {
+    required DateTime Function() now,
+  }) : _examScanResults = results, _now = now;
+
+  final Stream<List<ScanResult>>? _examScanResults;
+  final DateTime Function() _now;
 
   final _proximityCtrl = StreamController<bool>.broadcast();
   final _proximityDetailCtrl = StreamController<ProximityUpdate>.broadcast();
@@ -442,13 +452,15 @@ class BleService {
 
   void _stopContinuousProximityScan() {
     if (!_isScanning) return;
+    final usesExternalScan =
+        _scanMode == _BleScanMode.exam && _examScanResults != null;
     debugPrint('[BLE] Stopping continuous scan (${_scanMode.name})');
     _scanMode = _BleScanMode.none;
     _restartTimer?.cancel();
     _restartTimer = null;
     _resultSub?.cancel();
     _resultSub = null;
-    FlutterBluePlus.stopScan();
+    if (!usesExternalScan) FlutterBluePlus.stopScan();
     _lastProximity = const ProximityUpdate(inRange: false, rssi: null);
     if (!_proximityCtrl.isClosed) _proximityCtrl.add(false);
     if (!_proximityDetailCtrl.isClosed) {
@@ -510,7 +522,7 @@ class BleService {
     }
 
     if (signalInRange) {
-      _examLastSeenInRangeAt = DateTime.now();
+      _examLastSeenInRangeAt = _now();
     }
     if (bestRssi != null) {
       _examLastDetectedRssi = bestRssi;
@@ -519,7 +531,7 @@ class BleService {
     final isInRange =
         signalInRange ||
         (_examLastSeenInRangeAt != null &&
-            DateTime.now().difference(_examLastSeenInRangeAt!).inSeconds <
+            _now().difference(_examLastSeenInRangeAt!).inSeconds <
                 _examProximitySmoothingSeconds);
 
     return ProximityUpdate(
@@ -603,18 +615,20 @@ class BleService {
   void _runContinuousScan() {
     _resultSub?.cancel();
 
-    _resultSub = FlutterBluePlus.onScanResults.listen((results) {
-      if (!_isScanning) return;
-
-      final update = _evaluateScanResults(results);
-      _emitProximityUpdate(update);
-    }, onError: (e) => debugPrint('[BLE] Scan result error: $e'));
+    _resultSub = FlutterBluePlus.onScanResults.listen(
+      _onContinuousScanResults,
+      onError: (e) => debugPrint('[BLE] Scan result error: $e'),
+    );
 
     FlutterBluePlus.startScan(
       continuousUpdates: true,
       androidUsesFineLocation: true,
       timeout: Duration(seconds: AppConfig.scanRestartSeconds - 1),
     ).catchError((e) => debugPrint('[BLE] startScan error: $e'));
+  }
+
+  void _onContinuousScanResults(List<ScanResult> results) {
+    if (_isScanning) _emitProximityUpdate(_evaluateScanResults(results));
   }
 
   void _emitProximityUpdate(ProximityUpdate update) {
@@ -884,7 +898,8 @@ class BleService {
     stopExamProximityMonitoring();
     if (_scanMode == _BleScanMode.attendance) stopProximityScanning();
 
-    final btOn = await isBluetoothOn();
+    final scanResults = _examScanResults;
+    final btOn = scanResults != null || await isBluetoothOn();
     if (!btOn) {
       debugPrint('[BLE] ❌ Exam monitor — Bluetooth is off');
       return;
@@ -914,12 +929,20 @@ class BleService {
     );
     debugPrint('[EXAM BLE] session threshold: $threshold');
 
-    await _startContinuousProximityScan(
-      mode: _BleScanMode.exam,
-      beaconUuid: expectedBleUuid,
-      beaconName: beaconName,
-      rssiThreshold: threshold,
-    );
+    if (scanResults == null) {
+      await _startContinuousProximityScan(
+        mode: _BleScanMode.exam,
+        beaconUuid: expectedBleUuid,
+        beaconName: beaconName,
+        rssiThreshold: threshold,
+      );
+    } else {
+      _scanMode = _BleScanMode.exam;
+      _targetBeaconUuid = _normStr(expectedBleUuid);
+      _targetBeaconName = beaconName == null ? null : _normStr(beaconName);
+      _rssiThreshold = threshold;
+      _resultSub = scanResults.listen(_onContinuousScanResults);
+    }
 
     // Emit current state immediately (same as attendance stream consumers expect).
     if (_lastProximity.inRange) {
@@ -963,7 +986,7 @@ class BleService {
       return;
     }
 
-    _examOutOfRangeSince ??= DateTime.now();
+    _examOutOfRangeSince ??= _now();
 
     if (!_examOutOfRangeNotified) {
       _examOutOfRangeNotified = true;
@@ -971,7 +994,7 @@ class BleService {
       _examOnOutOfRange?.call();
     }
 
-    final elapsed = DateTime.now().difference(_examOutOfRangeSince!);
+    final elapsed = _now().difference(_examOutOfRangeSince!);
     if (elapsed.inSeconds >= _examGracePeriodSeconds &&
         !_examAutoEndTriggered) {
       _examAutoEndTriggered = true;

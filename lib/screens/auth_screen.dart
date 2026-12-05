@@ -13,6 +13,7 @@ import '../services/section_enrollment_service.dart';
 import '../ui/landing_auth_ui.dart';
 import '../ui/responsive.dart';
 import '../util/network_connectivity.dart';
+import '../util/user_error_message.dart';
 import 'student_dashboard_screen.dart';
 import 'teacher_dashboard_screen.dart';
 
@@ -106,6 +107,17 @@ class _AuthScreenState extends State<AuthScreen> {
     return null;
   }
 
+  String? _teacherDeviceLoginMessage(Object e) {
+    final raw = e is PostgrestException ? e.message : e.toString();
+    if (raw.contains('already signed in on another device')) {
+      return 'This teacher account is already in use on another device. Sign out there first, then try again.';
+    }
+    if (e is PostgrestException && e.code == 'PGRST202') {
+      return 'Teacher device sign-in is not set up yet. Apply supabase/teacher_single_device_login.sql, then retry.';
+    }
+    return null;
+  }
+
   void _showMessage(String text) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
@@ -151,6 +163,17 @@ class _AuthScreenState extends State<AuthScreen> {
         }
         user = u;
         await _localSession.saveUserSession(user, identity);
+      } else if (_role == 'teacher') {
+        final identity = await _identity.getDeviceIdentity();
+        final u = await _db.loginTeacherWithDevice(
+          username: _userCtrl.text,
+          password: _passCtrl.text,
+          identity: identity,
+        );
+        if (u == null) {
+          throw Exception('Invalid credentials');
+        }
+        user = u;
       } else {
         final u = await _db.login(
           username: _userCtrl.text,
@@ -185,8 +208,16 @@ class _AuthScreenState extends State<AuthScreen> {
               ? 'Registration setup is missing. Ask the administrator to apply the section enrollment database update.'
               : null) ??
           offline ??
-          (_role == 'student' ? _studentDeviceLoginMessage(e) : null);
-      _showMessage(mapped ?? 'Auth failed: $e');
+          (_role == 'student' ? _studentDeviceLoginMessage(e) : null) ??
+          (_role == 'teacher' ? _teacherDeviceLoginMessage(e) : null);
+      _showMessage(
+        mapped ??
+            userErrorMessage(
+              e,
+              fallback:
+                  'Sign in could not be completed. Check your details and try again.',
+            ),
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }

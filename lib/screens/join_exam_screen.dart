@@ -6,6 +6,7 @@ import '../config.dart';
 import '../services/ble_service.dart';
 import '../services/exam_recovery_service.dart';
 import '../services/supabase_service.dart';
+import '../util/user_error_message.dart';
 import '../ui/exam_ui.dart';
 import '../ui/responsive.dart';
 import '../ui/student_attendance_ui.dart';
@@ -233,7 +234,12 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
         _loadState = _JoinLoadState.idle;
         _statusLine = null;
       });
-      _toast(e.message);
+      _toast(
+        userErrorMessage(
+          e.message,
+          fallback: 'Could not join the exam. Check the code and retry.',
+        ),
+      );
     } catch (e) {
       _ble.stopJoinProximityScan();
       if (!mounted) return;
@@ -241,7 +247,13 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
         _loadState = _JoinLoadState.idle;
         _statusLine = null;
       });
-      _toast(e.toString().replaceFirst('Exception: ', ''));
+      _toast(
+        userErrorMessage(
+          e,
+          fallback:
+              'Could not join the exam. Check the code and connection, then retry.',
+        ),
+      );
     }
   }
 
@@ -273,7 +285,12 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
         _statusLine =
             'Teacher device not detected. Please stay near the teacher and tap Retry.';
       });
-      _toast(e.toString().replaceFirst('Exception: ', ''));
+      _toast(
+        userErrorMessage(
+          e,
+          fallback: 'Could not resume the exam. Please retry.',
+        ),
+      );
     }
   }
 
