@@ -26,13 +26,13 @@ and the app connection remain unchanged until you replace the app configuration.
 
 The installer includes these six files, in dependency order:
 
-1. FRESH_INSTALL_ATTENDXIMITY.sql — accounts, subjects, sections, attendance,
+1. FRESH_INSTALL_ATTENDXIMITY.sql - accounts, subjects, sections, attendance,
    login functions, student device binding, and the initial administrator.
-2. exam_sessions_schema.sql — exam sessions, attempts, monitoring, and alerts.
-3. exam_questions_schema.sql — questions, choices, answers, and scoring columns.
-4. attendance_realtime.sql — live professor attendance updates.
-5. admin_panel_scaling.sql — safe class creation and filtering indexes.
-6. admin_dashboard_summary.sql — dashboard charts and activity summaries.
+2. exam_sessions_schema.sql - exam sessions, attempts, monitoring, and alerts.
+3. exam_questions_schema.sql - questions, choices, answers, and scoring columns.
+4. attendance_realtime.sql - live professor attendance updates.
+5. admin_panel_scaling.sql - safe class creation and filtering indexes.
+6. admin_dashboard_summary.sql - dashboard charts and activity summaries.
 
 Run either the combined installer OR these six source files in order. Do not
 run both. Old professor migration and repair files are not needed for a new
@@ -44,6 +44,30 @@ first SQL error; if the editor connection is still in a failed transaction,
 run `rollback;` before trying the corrected full installer again. If it reports
 that the public schema is not empty, use a fresh project instead of deleting
 existing tables.
+
+## 2.1 Apply the current feature migrations
+
+`NEW_PROJECT_SETUP.sql` installs the baseline only. After it succeeds, create a
+separate SQL Editor query for each file below and run the entire file once, in
+this order, to install the current app features:
+
+1. `supabase/section_enrollment.sql`
+2. `supabase/device_management.sql`
+3. `supabase/teacher_single_device_login.sql`
+4. `supabase/exam_library.sql`
+5. `supabase/examination_security_and_recovery.sql`
+6. `supabase/exam_background_incident_reporting.sql`
+7. `supabase/exam_student_lifecycle_fixes.sql`
+8. `supabase/database_security_hardening.sql`
+9. `supabase/admin_account_management.sql`
+
+Do not run `NEW_PROJECT_SETUP.sql` again after these migrations. The security
+hardening migration checks that every existing account password is already a
+bcrypt hash; a clean install and the app's registration/account-creation
+functions create bcrypt hashes. If that check fails, stop and review the
+account data instead of bypassing the check. For a research-only curriculum
+draft, optionally run `supabase/section_curriculum_drafts.sql` after
+`section_enrollment.sql`. It does not add approved school curriculum data.
 
 ## 3. Set your own administrator login
 
@@ -167,3 +191,4 @@ test after setup.
 
 The combined installer was assembled and checked locally, but has not been
 executed against a new hosted Supabase project in this session.
+
