@@ -77,6 +77,51 @@ class ExamRecoveryService {
         j.remove(attempt);
         await _write(_key(student), jsonEncode(j));
       });
+  Future<void> retainAttemptForRecovery(
+    String student,
+    String attempt, {
+    required String status,
+    required String sessionId,
+    String? terminationReason,
+  }) => _serial(() async {
+    final j = await _load(student);
+    final previous = Map<String, dynamic>.from(j[attempt] as Map? ?? {});
+    previous['status'] = status;
+    previous['session_id'] = sessionId;
+    previous['saved_at'] = DateTime.now().toUtc().toIso8601String();
+    if (terminationReason != null && terminationReason.trim().isNotEmpty) {
+      previous['termination_reason'] = terminationReason.trim();
+    }
+    j[attempt] = previous;
+    await _write(_key(student), jsonEncode(j));
+  });
+
+  String? mostRecentRecoverableAttemptId(Map<String, dynamic> journal) {
+    final candidates = journal.entries.where((entry) {
+      final progress = entry.value;
+      return progress is Map &&
+          progress['session_id'] is String &&
+          const {
+            'in_progress',
+            'completed',
+            'auto_ended',
+            'flagged',
+          }.contains(progress['status']);
+    }).toList();
+    candidates.sort((a, b) {
+      final aTime = DateTime.tryParse(
+        (a.value as Map)['saved_at'] as String? ?? '',
+      );
+      final bTime = DateTime.tryParse(
+        (b.value as Map)['saved_at'] as String? ?? '',
+      );
+      return (bTime ?? DateTime.fromMillisecondsSinceEpoch(0)).compareTo(
+        aTime ?? DateTime.fromMillisecondsSinceEpoch(0),
+      );
+    });
+    return candidates.isEmpty ? null : candidates.first.key;
+  }
+
   Future<void> background(String student, String attempt) => _serial(() async {
     final j = await _load(student);
     final events = List<dynamic>.from(j['events'] as List? ?? []);
@@ -112,6 +157,8 @@ class ExamRecoveryService {
       final j = await journal(student);
       for (final raw in j['events'] as List? ?? []) {
         final e = Map<String, dynamic>.from(raw as Map);
+        final attemptProgress = j[e['attempt'] as String] as Map?;
+        final savedAnswers = attemptProgress?['answers'];
         if (_upload != null) {
           await _upload(e);
         } else {
@@ -127,6 +174,9 @@ class ExamRecoveryService {
                   'p_id': e['id'],
                   'p_observed_at': e['observed'],
                   'p_return_at': e['returned'],
+                  'p_answers': savedAnswers is Map
+                      ? Map<String, dynamic>.from(savedAnswers)
+                      : null,
                 },
               )
               .timeout(const Duration(seconds: 8));
@@ -182,3 +232,4 @@ class ExamRecoveryService {
         .toList();
   }
 }
+

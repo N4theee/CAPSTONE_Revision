@@ -10,7 +10,7 @@ import '../ui/exam_ui.dart';
 import '../ui/responsive.dart';
 import '../ui/student_attendance_ui.dart';
 
-/// Student MCQ exam — answer and submit (proximity monitoring runs on parent screen).
+/// Student MCQ exam - answer and submit (proximity monitoring runs on parent screen).
 class TakeExamScreen extends StatefulWidget {
   const TakeExamScreen({
     super.key,
@@ -32,6 +32,7 @@ class _TakeExamScreenState extends State<TakeExamScreen>
   final _recovery = ExamRecoveryService.instance;
   final _scroll = ScrollController();
   bool _released = false, _verified = false, _checking = false;
+  bool _returnedToMonitor = false;
   DateTime? _serverDeadline;
   Duration _serverOffset = Duration.zero;
   Timer? _verifyTimer;
@@ -74,10 +75,31 @@ class _TakeExamScreenState extends State<TakeExamScreen>
         _verified = r["editable"] == true;
       });
       if (_released) {
-        await _recovery.clearProgress(
-          widget.attempt.studentId,
-          widget.attempt.id,
-        );
+        final status = a['status'] as String?;
+        final activeSession = session['status'] == 'active';
+        if (activeSession &&
+            const {'completed', 'auto_ended', 'flagged'}.contains(status)) {
+          await _recovery.retainAttemptForRecovery(
+            widget.attempt.studentId,
+            widget.attempt.id,
+            status: status!,
+            sessionId: widget.session.id,
+            terminationReason: r['termination_reason'] as String?,
+          );
+        } else {
+          await _recovery.clearProgress(
+            widget.attempt.studentId,
+            widget.attempt.id,
+          );
+        }
+        if (activeSession &&
+            const {'completed', 'auto_ended', 'flagged'}.contains(status) &&
+            mounted &&
+            !_autoSubmitted &&
+            !_returnedToMonitor) {
+          _returnedToMonitor = true;
+          Navigator.of(context).pop(false);
+        }
       }
     } catch (_) {
       if (mounted) setState(() => _verified = false);
@@ -406,44 +428,21 @@ class _TakeExamScreenState extends State<TakeExamScreen>
         return;
       }
       await _saveQueue;
-      final result = await _exam.submitExamAttempt(
+      await _exam.submitExamAttempt(
         attemptId: widget.attempt.id,
         answersByQuestionId: Map.from(_selectedByQuestion),
       );
       _clock?.cancel();
       _autoSubmitted = true;
-      await _recovery.clearProgress(
+      await _recovery.retainAttemptForRecovery(
         widget.attempt.studentId,
         widget.attempt.id,
+        status: 'completed',
+        sessionId: widget.session.id,
       );
       if (mounted) setState(() => _released = true);
       if (!mounted) return;
       setState(() => _submitting = false);
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: StudentAttendanceUi.surfaceElevated,
-          title: const Text(
-            'Exam submitted',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-          ),
-          content: Text(
-            'Score: ${result.rawScore}/${result.totalPoints} '
-            '(${result.percentageScore.toStringAsFixed(1)}%)\n'
-            'Time: ${ExamService.formatCompletionTime(result.completionSeconds)}\n'
-            'Submitted: ${ExamUi.formatExamDateTime(result.submittedAt)}',
-            style: const TextStyle(color: Colors.white70),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Done'),
-            ),
-          ],
-        ),
-      );
-      if (!mounted) return;
       Navigator.pop(context, true);
     } on ExamServiceException catch (e) {
       if (!mounted) return;
@@ -567,7 +566,7 @@ class _TakeExamScreenState extends State<TakeExamScreen>
                                                 ),
                                           ),
                                           Text(
-                                            '${widget.session.examCode} • '
+                                            '${widget.session.examCode}  '
                                             '${_questions.length} question(s)',
                                             style: ExamUi.bodySecondary(
                                               context,
@@ -710,3 +709,4 @@ class _TakeExamScreenState extends State<TakeExamScreen>
     );
   }
 }
+

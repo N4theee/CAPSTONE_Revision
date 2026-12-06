@@ -8,7 +8,7 @@ import 'exam_access_service.dart';
 import 'exam_library_service.dart';
 import '../util/db_timestamptz.dart';
 
-// ── Models ──────────────────────────────────────────────────────────────────
+// �� Models ������������������������������������������������������������������
 
 class ExamSession {
   const ExamSession({
@@ -271,7 +271,7 @@ class StudentExamHistoryItem {
   final int? completionSeconds;
   final String? sessionStatus;
 
-  /// Best instant for "finished at" display (submitted → ended → null).
+  /// Best instant for "finished at" display (submitted  ended  null).
   DateTime? get finishedAt => submittedAt ?? endedAt;
 
   /// Human-readable status (accounts for teacher-ended session).
@@ -293,7 +293,7 @@ class ExamServiceException implements Exception {
       cause == null ? message : '$message (${cause.toString()})';
 }
 
-// ── Service ─────────────────────────────────────────────────────────────────
+// �� Service �����������������������������������������������������������������
 
 class ExamService {
   static final ExamService _i = ExamService._();
@@ -436,7 +436,7 @@ class ExamService {
     throw ExamServiceException(context, cause: e);
   }
 
-  // ── 1) Create exam session ───────────────────────────────────────────────
+  // �� 1) Create exam session �����������������������������������������������
 
   Future<String> generateUniqueExamCode() async {
     try {
@@ -499,7 +499,7 @@ class ExamService {
     }
   }
 
-  // ── 2) Active sessions by offering ─────────────────────────────────────────
+  // �� 2) Active sessions by offering �����������������������������������������
 
   Future<List<ExamSession>> getActiveExamSessionsBySubjectOffering(
     String subjectOfferingId,
@@ -614,13 +614,13 @@ class ExamService {
         payload['ends_at'] = utcIsoNowForDb();
       }
       await _db.from('exam_sessions').update(payload).eq('id', sessionId);
-      debugPrint('[ExamService] Session $sessionId → $status');
+      debugPrint('[ExamService] Session $sessionId  $status');
     } catch (e) {
       _rethrowPostgrest(e, 'updateExamSessionStatus failed');
     }
   }
 
-  /// Normalizes codes like `exm-7k92q` → `EXM-7K92Q`.
+  /// Normalizes codes like `exm-7k92q`  `EXM-7K92Q`.
   static String normalizeExamCode(String raw) {
     return raw.trim().toUpperCase().replaceAll(RegExp(r'\s+'), '');
   }
@@ -642,7 +642,7 @@ class ExamService {
     return offeringBeaconUuid.trim();
   }
 
-  // ── 3) Validate exam code ──────────────────────────────────────────────────
+  // �� 3) Validate exam code ��������������������������������������������������
 
   /// Ensures [examCode] exists, is joinable, and belongs to [subjectOfferingId].
   Future<ExamSession> validateExamCode({
@@ -663,8 +663,7 @@ class ExamService {
 
       if (rows.isEmpty) {
         throw ExamServiceException(
-          'Exam not found. Check the code, confirm your teacher started the exam, '
-          'and that exam tables are set up in Supabase (exam_sessions_schema.sql).',
+          'That exam code was not found. Check the code with your teacher and try again.',
         );
       }
 
@@ -750,7 +749,7 @@ class ExamService {
     }
   }
 
-  // ── 4) Exam attempts ─────────────────────────────────────────────────────
+  // �� 4) Exam attempts �����������������������������������������������������
 
   Future<ExamAttempt?> getExamAttemptById(String attemptId) async {
     try {
@@ -827,7 +826,7 @@ class ExamService {
     }
   }
 
-  // ── 5) Proximity logs ──────────────────────────────────────────────────────
+  // �� 5) Proximity logs ������������������������������������������������������
 
   Future<void> saveProximityLog({
     required String examAttemptId,
@@ -849,7 +848,7 @@ class ExamService {
     }
   }
 
-  // ── 6) Alerts ──────────────────────────────────────────────────────────────
+  // �� 6) Alerts ��������������������������������������������������������������
 
   Future<void> createExamAlert({
     required String examSessionId,
@@ -893,7 +892,7 @@ class ExamService {
     }
   }
 
-  // ── 7) Update attempt status ───────────────────────────────────────────────
+  // �� 7) Update attempt status �����������������������������������������������
 
   Future<void> updateExamAttemptStatus({
     required String attemptId,
@@ -918,14 +917,14 @@ class ExamService {
         payload['violation_count'] = violationCount;
       }
       await _db.from('exam_attempts').update(payload).eq('id', attemptId);
-      debugPrint('[ExamService] Attempt $attemptId → $status');
+      debugPrint('[ExamService] Attempt $attemptId  $status');
     } catch (e) {
       if (e is ExamServiceException) rethrow;
       _rethrowPostgrest(e, 'updateExamAttemptStatus failed');
     }
   }
 
-  // ── 8) Realtime alerts ─────────────────────────────────────────────────────
+  // �� 8) Realtime alerts �����������������������������������������������������
 
   /// Listens to [exam_alerts] for [examSessionId] (realtime with polling fallback).
   Stream<List<ExamAlertItem>> listenToExamAlerts(String examSessionId) {
@@ -989,7 +988,7 @@ class ExamService {
     return controller.stream;
   }
 
-  // ── MCQ questions / choices / answers ─────────────────────────────────────
+  // �� MCQ questions / choices / answers �������������������������������������
 
   /// Validates [drafts] for teacher create-exam flow.
   static void validateQuestionDrafts(List<ExamQuestionDraft> drafts) {
@@ -1028,7 +1027,7 @@ class ExamService {
       for (var j = 0; j < q.choices.length; j++) {
         if (q.choices[j].text.trim().isEmpty) {
           throw ExamServiceException(
-            'Question $n: fill all four choices (A–D).',
+            'Question $n: fill all four choices (A-D).',
           );
         }
       }
@@ -1285,6 +1284,26 @@ class ExamService {
     }
   }
 
+  Future<void> autoEndExamAttempt({
+    required String attemptId,
+    required Map<String, String> answersByQuestionId,
+    required int violationCount,
+  }) async {
+    try {
+      await _db.rpc(
+        'exam_auto_end_attempt',
+        params: {
+          'p_token': await ExamAccessService().requireToken(role: 'student'),
+          'p_attempt_id': attemptId,
+          'p_answers': answersByQuestionId,
+          'p_violation_count': violationCount,
+        },
+      );
+    } catch (e) {
+      _rethrowPostgrest(e, 'Could not save and end the exam attempt');
+    }
+  }
+
   Future<Map<String, dynamic>> loadStudentPaper(String attemptId) async =>
       Map<String, dynamic>.from(
         await _db.rpc(
@@ -1339,7 +1358,7 @@ class ExamService {
   }
 
   static String formatCompletionTime(int? seconds) {
-    if (seconds == null || seconds <= 0) return '—';
+    if (seconds == null || seconds <= 0) return '-';
     final m = seconds ~/ 60;
     final s = seconds % 60;
     if (m > 0) return '${m}m ${s}s';
@@ -1461,7 +1480,7 @@ class ExamService {
     );
   }
 
-  // ── 9) Rankings ────────────────────────────────────────────────────────────
+  // �� 9) Rankings ������������������������������������������������������������
 
   Future<List<ExamRankingRow>> getExamRankings(String examSessionId) async {
     try {
@@ -1543,7 +1562,7 @@ class ExamService {
     }
   }
 
-  // ── Teacher monitor / student history helpers ──────────────────────────────
+  // �� Teacher monitor / student history helpers ������������������������������
 
   Future<List<ExamAttemptMonitorRow>> getExamAttemptMonitorRows(
     String examSessionId,
@@ -1745,7 +1764,7 @@ class ExamService {
     return list;
   }
 
-  // ── Clear history ──────────────────────────────────────────────────────────
+  // �� Clear history ����������������������������������������������������������
 
   /// Hides terminal attempts from student history without allowing a retake.
   Future<void> clearStudentExamHistoryForOffering({
@@ -1807,3 +1826,4 @@ class ExamService {
     );
   }
 }
+

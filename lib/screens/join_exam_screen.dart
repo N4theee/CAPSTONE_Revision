@@ -120,6 +120,7 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
       await _navigateToMonitor(
         session: liveSession ?? session,
         attempt: attempt,
+        autoOpenExam: true,
       );
       throw _ResumeExistingAttempt();
     }
@@ -200,7 +201,7 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
 
     setState(() {
       _loadState = _JoinLoadState.validatingCode;
-      _statusLine = 'Validating exam code…';
+      _statusLine = 'Validating exam code.';
       _proximityDebug = const JoinProximityDebug();
       _validatedSession = null;
     });
@@ -213,7 +214,7 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
       setState(() {
         _validatedSession = session;
         _loadState = _JoinLoadState.checkingProximity;
-        _statusLine = 'Exam code accepted. Checking teacher proximity…';
+        _statusLine = 'Exam code accepted. Checking teacher proximity.';
       });
 
       final inRange = await checkTeacherProximityWithTimeout(session);
@@ -234,12 +235,7 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
         _loadState = _JoinLoadState.idle;
         _statusLine = null;
       });
-      _toast(
-        userErrorMessage(
-          e.message,
-          fallback: 'Could not join the exam. Check the code and retry.',
-        ),
-      );
+      _toast(_friendlyJoinError(e));
     } catch (e) {
       _ble.stopJoinProximityScan();
       if (!mounted) return;
@@ -257,13 +253,28 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
     }
   }
 
+  String _friendlyJoinError(ExamServiceException error) {
+    final cause = error.cause;
+    if (cause != null) {
+      return userErrorMessage(
+        cause,
+        fallback:
+            'Could not join the exam. Check the code and connection, then retry.',
+      );
+    }
+    return userErrorMessage(
+      error.message,
+      fallback: 'Could not join the exam. Check the code and retry.',
+    );
+  }
+
   Future<void> _retryProximityCheck() async {
     final session = _validatedSession;
     if (session == null || _busy) return;
 
     setState(() {
       _loadState = _JoinLoadState.checkingProximity;
-      _statusLine = 'Checking teacher proximity…';
+      _statusLine = 'Checking teacher proximity.';
       _proximityDebug = const JoinProximityDebug();
     });
 
@@ -297,6 +308,7 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
   Future<void> _navigateToMonitor({
     required ExamSession session,
     required ExamAttempt attempt,
+    bool autoOpenExam = false,
   }) async {
     try {
       await ExamRecoveryService.instance.saveProgress(
@@ -320,6 +332,7 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
           offering: widget.offering,
           session: session,
           attempt: attempt,
+          autoOpenExam: autoOpenExam,
         ),
       ),
     );
@@ -339,7 +352,7 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
             session: session,
             offeringBeaconUuid: widget.offering.beaconUuid,
           )
-        : (d.expectedUuid ?? '—');
+        : (d.expectedUuid ?? '-');
     return Card(
       color: StudentAttendanceUi.surface.withValues(alpha: 0.6),
       child: Padding(
@@ -368,18 +381,18 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
                     session?.rssiThreshold ?? AppConfig.examJoinRssiThreshold,
                   ).toString(),
             ),
-            _debugRow('Last detected RSSI', d.rssi?.toString() ?? '—'),
+            _debugRow('Last detected RSSI', d.rssi?.toString() ?? '-'),
             _debugRow(
               'Found UUIDs',
               d.foundServiceUuids.isEmpty
-                  ? '—'
+                  ? '-'
                   : d.foundServiceUuids.join(', '),
             ),
-            _debugRow('Found beacon name', d.detectedBeaconName ?? '—'),
+            _debugRow('Found beacon name', d.detectedBeaconName ?? '-'),
             _debugRow('UUID matched', d.uuidMatched ? 'true' : 'false'),
             _debugRow('Name matched', d.nameMatched ? 'true' : 'false'),
             _debugRow('Final inRange', d.finalInRange ? 'true' : 'false'),
-            _debugRow('Last seen', d.lastSeenAt?.toIso8601String() ?? '—'),
+            _debugRow('Last seen', d.lastSeenAt?.toIso8601String() ?? '-'),
             _debugRow('Scanning', d.scanning ? 'yes' : 'no'),
             _debugRow('Elapsed', '${d.elapsed.inMilliseconds} ms'),
           ],
@@ -447,11 +460,7 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
                     style: StudentAttendanceUi.fieldTextStyle(),
                     cursorColor: StudentAttendanceUi.mint,
                     textCapitalization: TextCapitalization.characters,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp(r'[A-Za-z0-9\-]'),
-                      ),
-                    ],
+                    inputFormatters: [const ExamCodeInputFormatter()],
                     decoration: const InputDecoration(
                       labelText: 'Exam code',
                       hintText: 'EXM-7K92Q',
@@ -530,5 +539,37 @@ class _JoinExamScreenState extends State<JoinExamScreen> {
   }
 }
 
+class ExamCodeInputFormatter extends TextInputFormatter {
+  const ExamCodeInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final raw = newValue.text.toUpperCase();
+    final cursor = newValue.selection.isValid
+        ? newValue.selection.extentOffset.clamp(0, raw.length).toInt()
+        : raw.length;
+    final beforeCursor = raw
+        .substring(0, cursor)
+        .replaceAll(RegExp(r'[^A-Z0-9]'), '')
+        .length;
+    final code = raw.replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    final formatted = code.length >= 3
+        ? '${code.substring(0, 3)}-${code.substring(3)}'
+        : code;
+    var formattedCursor = beforeCursor;
+    if (code.length >= 3 && beforeCursor >= 3) formattedCursor++;
+    formattedCursor = formattedCursor.clamp(0, formatted.length).toInt();
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formattedCursor),
+      composing: TextRange.empty,
+    );
+  }
+}
+
 /// Sentinel: student already has an in-progress attempt; navigated away.
 class _ResumeExistingAttempt implements Exception {}
+

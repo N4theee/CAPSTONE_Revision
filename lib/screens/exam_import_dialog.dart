@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../services/exam_excel_import.dart';
@@ -33,7 +32,10 @@ Future<List<ExamQuestionDraft>?> importExamExcel(
     final selected = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['xlsx'],
-      withReadStream: true,
+      // The importer is capped at 5 MB, so read the workbook into memory.
+      // This works consistently across Android document providers, desktop,
+      // and web; readStream is not populated by every platform/provider.
+      withData: true,
     );
     if (selected == null || !context.mounted) return null;
     final file = selected.files.single;
@@ -45,17 +47,7 @@ Future<List<ExamQuestionDraft>?> importExamExcel(
     if (file.size > ExamExcelImport.maxBytes) {
       throw StateError('Select a .xlsx workbook up to 5 MB.');
     }
-    var bytes = file.bytes;
-    if (bytes == null && file.readStream != null) {
-      final builder = BytesBuilder();
-      await for (final chunk in file.readStream!) {
-        if (builder.length + chunk.length > ExamExcelImport.maxBytes) {
-          throw StateError('The workbook exceeds 5 MB.');
-        }
-        builder.add(chunk);
-      }
-      bytes = builder.takeBytes();
-    }
+    final bytes = file.bytes;
     if (bytes == null) {
       throw StateError('Could not read the selected workbook.');
     }
@@ -98,7 +90,7 @@ Future<List<ExamQuestionDraft>?> importExamExcel(
                   ),
                   subtitle: Text(
                     row.errors.isEmpty
-                        ? 'Ready · ${row.question.points} points · ${row.question.difficulty}'
+                        ? 'Ready � ${row.question.points} points � ${row.question.difficulty}'
                         : row.errors.join('\n'),
                   ),
                   children: [
@@ -141,3 +133,4 @@ Future<List<ExamQuestionDraft>?> importExamExcel(
     return null;
   }
 }
+

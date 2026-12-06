@@ -54,10 +54,18 @@ class _TeacherExamMonitoringScreenState
     if (!_alertsInitialized) {
       _alertsInitialized = true;
       _seenAlertIds.addAll(items.map((a) => a.id));
+      final merged = <ExamAlertItem>[];
+      final keys = <String>{};
+      for (final alert in [...items, ..._liveAlertFeed]) {
+        final key = alert.examAttemptId == null
+            ? alert.id
+            : '${alert.examAttemptId}:${alert.alertType}';
+        if (keys.add(key)) merged.add(alert);
+      }
       setState(() {
         _liveAlertFeed
           ..clear()
-          ..addAll(items.take(8));
+          ..addAll(merged.take(12));
       });
       return;
     }
@@ -66,6 +74,14 @@ class _TeacherExamMonitoringScreenState
     for (final a in items) {
       if (_seenAlertIds.contains(a.id)) continue;
       _seenAlertIds.add(a.id);
+      if (a.examAttemptId != null &&
+          _liveAlertFeed.any(
+            (existing) =>
+                existing.examAttemptId == a.examAttemptId &&
+                existing.alertType == a.alertType,
+          )) {
+        continue;
+      }
       newlyArrived.add(a);
     }
 
@@ -172,10 +188,52 @@ class _TeacherExamMonitoringScreenState
         _attempts = rows;
         _loading = false;
       });
+      _ensureTerminatedAttemptsHaveAlert(rows);
     } catch (e) {
       if (mounted) setState(() => _loading = false);
     } finally {
       _refreshing = false;
+    }
+  }
+
+  void _ensureTerminatedAttemptsHaveAlert(List<ExamAttemptMonitorRow> rows) {
+    final missingAlerts = rows.where(
+      (row) =>
+          (row.attemptStatus == 'auto_ended' ||
+              row.attemptStatus == 'flagged') &&
+          !_liveAlertFeed.any(
+            (alert) =>
+                alert.examAttemptId == row.attemptId &&
+                alert.alertType == 'auto_ended',
+          ),
+    );
+    final added = <ExamAlertItem>[];
+    for (final row in missingAlerts) {
+      final id = 'local-auto-ended-${row.attemptId}';
+      if (!_seenAlertIds.add(id)) continue;
+      added.add(
+        ExamAlertItem(
+          id: id,
+          examSessionId: widget.session.id,
+          examAttemptId: row.attemptId,
+          studentId: row.studentId,
+          studentName: row.studentName,
+          alertType: 'auto_ended',
+          message:
+              "${row.studentName}'s exam was terminated by exam monitoring.",
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+    if (added.isEmpty || !mounted) return;
+    setState(() {
+      _liveAlertFeed.insertAll(0, added);
+      if (_liveAlertFeed.length > 12) {
+        _liveAlertFeed.removeRange(12, _liveAlertFeed.length);
+      }
+    });
+    for (final alert in added) {
+      _showRealtimeAlertNotice(alert);
     }
   }
 
@@ -354,13 +412,13 @@ class _TeacherExamMonitoringScreenState
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '${widget.offering.subjectCode} • Section ${widget.offering.section}',
+                          '${widget.offering.subjectCode}  Section ${widget.offering.section}',
                           style: ExamUi.bodySecondary(context),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Status: ${widget.session.status} • '
-                          'RSSI ${widget.session.rssiThreshold} • '
+                          'Status: ${widget.session.status}  '
+                          'RSSI ${widget.session.rssiThreshold}  '
                           'Grace ${widget.session.gracePeriodSeconds}s',
                           style: ExamUi.bodySecondary(context),
                         ),
@@ -498,7 +556,7 @@ class _TeacherExamMonitoringScreenState
                         ),
                         subtitle: Text(
                           'Violations: ${row.violationCount}'
-                          '${row.startedAt != null ? ' • Joined ${_fmtTime(row.startedAt!)}' : ''}',
+                          '${row.startedAt != null ? '  Joined ${_fmtTime(row.startedAt!)}' : ''}',
                         ),
                         trailing: Container(
                           padding: const EdgeInsets.symmetric(
@@ -670,3 +728,4 @@ class _AlertHistoryTile extends StatelessWidget {
     );
   }
 }
+

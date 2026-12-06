@@ -66,6 +66,64 @@ void main() {
       expect(await make().journal('s'), isEmpty);
     },
   );
+  test('retained terminal attempts stay available until session end', () async {
+    final service = make();
+    await service.saveProgress(
+      's',
+      'a',
+      {'q': 'choice'},
+      250,
+      sessionId: 'session',
+    );
+    await service.retainAttemptForRecovery(
+      's',
+      'a',
+      status: 'auto_ended',
+      sessionId: 'session',
+      terminationReason: 'Out-of-range grace period expired.',
+    );
+    final progress = (await service.journal('s'))['a'] as Map;
+    expect(progress['status'], 'auto_ended');
+    expect(progress['session_id'], 'session');
+    expect(progress['answers'], {'q': 'choice'});
+    expect(
+      progress['termination_reason'],
+      'Out-of-range grace period expired.',
+    );
+    expect(
+      service.mostRecentRecoverableAttemptId(await service.journal('s')),
+      'a',
+    );
+  });
+
+  test(
+    'most recent recovery selection includes submitted and terminated attempts',
+    () async {
+      final service = make();
+      await service.saveProgress(
+        's',
+        'older',
+        {'q1': 'a'},
+        0,
+        sessionId: 'session-1',
+        status: 'completed',
+      );
+      await service.saveProgress(
+        's',
+        'current',
+        {'q2': 'b'},
+        0,
+        sessionId: 'session-2',
+        status: 'in_progress',
+      );
+      final journal = await service.journal('s');
+      journal['events'] = [
+        {'id': 'event', 'attempt': 'current'},
+      ];
+      expect(service.mostRecentRecoverableAttemptId(journal), 'current');
+    },
+  );
+
   test(
     'slow upload cannot block local progress or erase concurrent return',
     () async {
@@ -93,3 +151,4 @@ void main() {
     },
   );
 }
+

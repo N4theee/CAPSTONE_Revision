@@ -1,11 +1,11 @@
 class AppConfig {
-  // ── Supabase ──────────────────────────────────────────────
+  // �� Supabase ����������������������������������������������
   static const String supabaseUrl = 'https://uioreibcgjaouxjhjacs.supabase.co';
   static const String supabaseKey ='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpb3JlaWJjZ2phb3V4amhqYWNzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwNTkyMjQsImV4cCI6MjExMTYzNTIyNH0.pwxHXNa4oQ9oJpYCYz0Wa0uhx2RVJPt288YNS-XCaY0'; // paste from Step 4
 
   // RSSI threshold for proximity
   // -60 = very close (1-2m)
-  // -70 = medium (3-5m)  ← start here
+  // -70 = medium (3-5m)   start here
   // -80 = far (roughly classroom sized)
   // Calibrate on-site because walls and phone models vary.
   static const int rssiThreshold = -100;
@@ -31,3 +31,4 @@ class AppConfig {
       '12345678-1234-1234-1234-123456789012';
   static const String defaultBeaconName = 'PROFATTN';
 }
+

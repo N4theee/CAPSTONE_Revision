@@ -40,19 +40,36 @@ class _ExamRecoveryScreenState extends State<ExamRecoveryScreen> {
       }
       final recovery = ExamRecoveryService.instance;
       await recovery.foreground(widget.user.linkedId);
+      final journal = await recovery.journal(widget.user.linkedId);
+      final retainedAttemptId = recovery.mostRecentRecoverableAttemptId(
+        journal,
+      );
       // Failed incident uploads must not prevent authoritative attempt recovery.
       try {
         await recovery.sync(widget.user.linkedId);
       } catch (_) {}
-      final r = await recovery.recover();
+      var r = retainedAttemptId == null
+          ? null
+          : await recovery.recover(attemptId: retainedAttemptId);
+      r ??= await recovery.recover();
       if (!mounted) return;
       if (r == null) {
+        if (retainedAttemptId != null) {
+          throw StateError(
+            'Your active exam is saved on this device but could not be verified. Reconnect and retry; this screen will stay open.',
+          );
+        }
         Navigator.pop(context);
         return;
       }
       final a = r['attempt'] as Map;
       final s = r['session'] as Map;
-      if (a['status'] != 'in_progress' ||
+      if (![
+            'in_progress',
+            'completed',
+            'auto_ended',
+            'flagged',
+          ].contains(a['status']) ||
           s['status'] == 'ended' ||
           s['status'] == 'cancelled') {
         await recovery.clearProgress(widget.user.linkedId, a['id'] as String);
@@ -83,6 +100,7 @@ class _ExamRecoveryScreenState extends State<ExamRecoveryScreen> {
             offering: offering,
             session: session,
             attempt: attempt,
+            autoOpenExam: attempt.status == 'in_progress',
           ),
         ),
       );
@@ -129,3 +147,4 @@ class _ExamRecoveryScreenState extends State<ExamRecoveryScreen> {
     ),
   );
 }
+

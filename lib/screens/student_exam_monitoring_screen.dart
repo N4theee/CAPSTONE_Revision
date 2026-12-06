@@ -21,6 +21,7 @@ class StudentExamMonitoringScreen extends StatefulWidget {
     required this.offering,
     required this.session,
     required this.attempt,
+    this.autoOpenExam = false,
   });
 
   final String studentId;
@@ -28,6 +29,7 @@ class StudentExamMonitoringScreen extends StatefulWidget {
   final SubjectOffering offering;
   final ExamSession session;
   final ExamAttempt attempt;
+  final bool autoOpenExam;
 
   @override
   State<StudentExamMonitoringScreen> createState() =>
@@ -44,6 +46,7 @@ class _StudentExamMonitoringScreenState
   bool _participationVerified = false;
   bool _polling = false;
   bool _bleRunning = false, _bleStarting = false;
+  Future<String?>? _blePermissionCheck;
   void _stopBleMonitor() {
     _bleRunning = false;
     _ble.stopExamProximityMonitoring();
@@ -71,6 +74,9 @@ class _StudentExamMonitoringScreenState
   bool _submittedMcq = false;
   ExamAttempt? _submittedAttempt;
   int? _questionCount;
+  String? _terminationMessage;
+  bool _terminationDialogShown = false;
+  bool _takeExamRouteOpen = false;
 
   Timer? _sessionPollTimer;
   bool _warningDialogOpen = false;
@@ -149,17 +155,50 @@ class _StudentExamMonitoringScreenState
       unawaited(_checkSessionAndAttempt());
       unawaited(_syncIncidents());
     });
-    final permissionIssue = await _ble.examBlePermissionIssue();
-    if (permissionIssue != null && mounted) {
-      await _showInfoDialog('Permissions required', permissionIssue);
+
+    if (widget.autoOpenExam &&
+        mounted &&
+        !_ended &&
+        widget.attempt.status == 'in_progress' &&
+        !widget.session.isTerminal) {
+      // Restore the answer route before any BLE permission UI or poll can
+      // leave the student looking at the waiting area after relaunch.
+      _blePermissionCheck = _ble.examBlePermissionIssue();
+      unawaited(
+        _blePermissionCheck!
+            .then((issue) {
+              if (issue != null) _toast(issue);
+            })
+            .catchError((Object e) {
+              debugPrint('[exam] BLE permission check during recovery: $e');
+            }),
+      );
+      unawaited(
+        _checkSessionAndAttempt().catchError((Object e) {
+          debugPrint('[exam] recovery monitor check failed: $e');
+        }),
+      );
+      unawaited(
+        _startBleMonitor().catchError((Object e) {
+          debugPrint('[exam] BLE monitor could not start during recovery: $e');
+        }),
+      );
+      await _openTakeExam();
       return;
     }
 
+    _blePermissionCheck ??= _ble.examBlePermissionIssue();
+    final permissionIssue = await _blePermissionCheck!;
+    if (permissionIssue != null && mounted) {
+      _toast(permissionIssue);
+    }
     await _checkSessionAndAttempt();
     if (_ended || !mounted) return;
-    await _startBleMonitor();
-
-    await _checkSessionAndAttempt();
+    try {
+      await _startBleMonitor();
+    } catch (e) {
+      debugPrint('[exam] BLE monitor could not start: $e');
+    }
   }
 
   Future<void> _loadQuestionCount() async {
@@ -175,7 +214,12 @@ class _StudentExamMonitoringScreenState
       _toast('This exam session has ended.');
       return;
     }
-    if (_ended && _attemptStatus != 'in_progress') return;
+    if (_ended ||
+        _terminationMessage != null ||
+        _attemptStatus != 'in_progress') {
+      return;
+    }
+    _takeExamRouteOpen = true;
     final submitted = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
@@ -186,6 +230,7 @@ class _StudentExamMonitoringScreenState
         ),
       ),
     );
+    _takeExamRouteOpen = false;
     if (submitted == true && mounted) {
       try {
         final fresh = await _exam.getExamAttemptById(widget.attempt.id);
@@ -221,31 +266,37 @@ class _StudentExamMonitoringScreenState
     try {
       final recovery = await _recovery.recover(attemptId: widget.attempt.id);
       if (recovery == null) return;
-      _participationVerified = recovery['editable'] == true;
-      if ((recovery["attempt"] as Map)["status"] != "in_progress") {
-        final status = (recovery["attempt"] as Map)["status"] as String;
-        if (status == 'completed') {
-          final fresh = await _exam.getExamAttemptById(widget.attempt.id);
-          _stopBleMonitor();
-          _sessionPollTimer?.cancel();
-          if (mounted) {
-            setState(() {
-              _ended = true;
-              _monitoring = false;
-              _submittedMcq = true;
-              _attemptStatus = 'completed';
-              _submittedAttempt = fresh;
-            });
-          }
-          return;
+      final recoveredAttempt = recovery['attempt'] as Map;
+      final recoveredSession = recovery['session'] as Map;
+      final status = recoveredAttempt['status'] as String;
+      _participationVerified =
+          (status == 'in_progress' || status == 'completed') &&
+          recoveredSession['status'] == 'active';
+      if (status == 'completed') {
+        final fresh = await _exam.getExamAttemptById(widget.attempt.id);
+        if (mounted) {
+          setState(() {
+            _submittedMcq = true;
+            _attemptStatus = 'completed';
+            _submittedAttempt = fresh;
+          });
         }
-        if (status != "completed") {
-          await _finishMonitoring(
-            status: status,
-            message: "Examination finalized. You may leave.",
-          );
-          return;
-        }
+      } else if (status == 'auto_ended' || status == 'flagged') {
+        final localProgress =
+            (await _recovery.journal(widget.studentId))[widget.attempt.id]
+                as Map?;
+        await _markTerminated(
+          status,
+          (recovery['termination_reason'] as String?) ??
+              (localProgress?['termination_reason'] as String?) ??
+              'Your exam attempt was terminated. Please wait for your teacher.',
+        );
+      } else if (status != 'in_progress') {
+        await _finishMonitoring(
+          status: status,
+          message: 'Your exam attempt has ended. You may leave this screen.',
+        );
+        return;
       }
       final sessionRow = await _exam.getExamSessionById(widget.session.id);
       if (sessionRow != null) {
@@ -273,14 +324,29 @@ class _StudentExamMonitoringScreenState
           });
         }
         if (fresh.status == 'auto_ended' || fresh.status == 'flagged') {
-          await _finishMonitoring(
-            status: fresh.status,
-            message: 'Exam ended (${fresh.status}).',
+          await _markTerminated(
+            fresh.status,
+            _terminationMessage ??
+                'Your exam attempt was terminated. Please wait for your teacher.',
           );
         }
       }
-      if (_participationVerified && !_background && !_bleRunning) {
-        await _startBleMonitor();
+      if (_participationVerified &&
+          _terminationMessage == null &&
+          _monitoring &&
+          !_background &&
+          !_bleRunning) {
+        if (widget.autoOpenExam) {
+          unawaited(
+            _startBleMonitor().catchError((Object e) {
+              debugPrint(
+                '[exam] BLE monitor could not start during recovery: $e',
+              );
+            }),
+          );
+        } else {
+          await _startBleMonitor();
+        }
       }
       if (!_participationVerified) _stopBleMonitor();
     } catch (e) {
@@ -312,6 +378,11 @@ class _StudentExamMonitoringScreenState
       }
     } catch (e) {
       debugPrint('[exam] refresh attempt on session end: $e');
+    }
+    try {
+      await _recovery.clearProgress(widget.studentId, widget.attempt.id);
+    } catch (e) {
+      debugPrint('[exam] could not clear closed-session recovery state: $e');
     }
 
     if (!mounted) return;
@@ -352,11 +423,13 @@ class _StudentExamMonitoringScreenState
     if (_ended || _sessionEnded) return;
     _violationCount += 1;
     try {
-      await _exam.updateExamAttemptStatus(
-        attemptId: widget.attempt.id,
-        status: 'in_progress',
-        violationCount: _violationCount,
-      );
+      if (_attemptStatus == 'in_progress') {
+        await _exam.updateExamAttemptStatus(
+          attemptId: widget.attempt.id,
+          status: 'in_progress',
+          violationCount: _violationCount,
+        );
+      }
       await _exam.createExamAlert(
         examSessionId: widget.session.id,
         studentId: widget.studentId,
@@ -397,26 +470,29 @@ class _StudentExamMonitoringScreenState
   Future<void> _handleAutoEndRequired() async {
     if (_ended || _autoEndInProgress) return;
     _autoEndInProgress = true;
-    final now = DateTime.now();
     try {
-      await _exam.updateExamAttemptStatus(
+      final journal = await _recovery.journal(widget.studentId);
+      final attemptProgress = journal[widget.attempt.id] as Map?;
+      final rawAnswers = attemptProgress?['answers'];
+      final answers = rawAnswers is Map
+          ? Map<String, String>.from(rawAnswers)
+          : <String, String>{};
+      await _exam.autoEndExamAttempt(
         attemptId: widget.attempt.id,
-        status: 'auto_ended',
-        endedAt: now,
+        answersByQuestionId: answers,
         violationCount: _violationCount,
-      );
-      await _exam.createExamAlert(
-        examSessionId: widget.session.id,
-        studentId: widget.studentId,
-        examAttemptId: widget.attempt.id,
-        alertType: 'auto_ended',
-        message: ExamService.teacherAlertMessage(
-          alertType: 'auto_ended',
-          studentName: widget.studentName,
-        ),
       );
     } catch (e) {
       debugPrint('[exam] auto_end error: $e');
+      _autoEndInProgress = false;
+      _toast(
+        userErrorMessage(
+          e,
+          fallback:
+              'The exam could not be finalized yet. Keep the app open and reconnect.',
+        ),
+      );
+      return;
     }
     await _finishMonitoring(
       status: 'auto_ended',
@@ -469,6 +545,10 @@ class _StudentExamMonitoringScreenState
     required String status,
     required String message,
   }) async {
+    if (status == 'auto_ended' || status == 'flagged') {
+      await _markTerminated(status, message);
+      return;
+    }
     _monitoring = false;
     _ended = true;
     _attemptStatus = status;
@@ -479,6 +559,32 @@ class _StudentExamMonitoringScreenState
     await _showInfoDialog('Exam ended', message);
     // Stay on this route: the answer route may currently be above it.
     // Its own authoritative check releases its guard.
+  }
+
+  Future<void> _markTerminated(String status, String message) async {
+    _attemptStatus = status;
+    _monitoring = false;
+    _stopBleMonitor();
+    try {
+      await _recovery.retainAttemptForRecovery(
+        widget.studentId,
+        widget.attempt.id,
+        status: status,
+        sessionId: widget.session.id,
+        terminationReason: message,
+      );
+    } catch (e) {
+      debugPrint('[exam] could not retain terminated attempt: $e');
+    }
+    if (mounted) {
+      setState(() => _terminationMessage = message);
+    }
+    if (_terminationDialogShown || !mounted) return;
+    _terminationDialogShown = true;
+    if (_takeExamRouteOpen && ModalRoute.of(context)?.isCurrent != true) {
+      Navigator.of(context).pop(false);
+    }
+    await _showInfoDialog('Exam terminated', message);
   }
 
   Future<void> _showInfoDialog(String title, String body) async {
@@ -509,12 +615,19 @@ class _StudentExamMonitoringScreenState
     if (!_participationVerified ||
         _background ||
         _ended ||
+        _terminationMessage != null ||
         _bleRunning ||
         _bleStarting) {
       return;
     }
     _bleStarting = true;
     try {
+      final permissionIssue = await (_blePermissionCheck ??= _ble
+          .examBlePermissionIssue());
+      if (permissionIssue != null) {
+        _toast(permissionIssue);
+        return;
+      }
       await _ble.monitorExamProximity(
         expectedBleUuid: _beaconUuid,
         beaconName: _beaconAdvertisedName(),
@@ -541,7 +654,13 @@ class _StudentExamMonitoringScreenState
           unawaited(_handleReturnedInRange());
         },
         onAutoEndRequired: () {
-          if (!mounted || _ended || _background || _autoEndInProgress) return;
+          if (!mounted ||
+              _ended ||
+              _background ||
+              _attemptStatus == 'completed' ||
+              _autoEndInProgress) {
+            return;
+          }
           unawaited(_handleAutoEndRequired());
         },
       );
@@ -581,7 +700,8 @@ class _StudentExamMonitoringScreenState
       if (_background || _ended) return;
       _background = true;
       _stopBleMonitor();
-      if (_attemptStatus == 'in_progress' && _sessionStatus == 'active') {
+      if ((_attemptStatus == 'in_progress' || _attemptStatus == 'completed') &&
+          _sessionStatus == 'active') {
         unawaited(
           _recovery
               .background(widget.studentId, widget.attempt.id)
@@ -613,7 +733,7 @@ class _StudentExamMonitoringScreenState
         : Colors.orangeAccent;
 
     return PopScope(
-      canPop: _ended || _sessionEnded || _submittedMcq,
+      canPop: _sessionEnded,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         final now = DateTime.now();
@@ -632,8 +752,7 @@ class _StudentExamMonitoringScreenState
           builder: (context) {
             return Scaffold(
               appBar: AppBar(
-                automaticallyImplyLeading:
-                    _ended || _sessionEnded || _submittedMcq,
+                automaticallyImplyLeading: _sessionEnded,
                 title: Text(_appBarTitle),
               ),
               body: ResponsivePage(
@@ -650,9 +769,34 @@ class _StudentExamMonitoringScreenState
                     const SizedBox(height: 6),
                     Text(subjectLabel, style: ExamUi.bodySecondary(context)),
                     Text(
-                      'Code ${widget.session.examCode} • Section ${widget.offering.section}',
+                      'Code ${widget.session.examCode}  Section ${widget.offering.section}',
                       style: ExamUi.bodySecondary(context),
                     ),
+                    if (_terminationMessage != null) ...[
+                      const SizedBox(height: 12),
+                      Card(
+                        color: Colors.redAccent.withValues(alpha: 0.12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.gpp_bad_rounded,
+                                color: Colors.redAccent,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _terminationMessage!,
+                                  style: ExamUi.body(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                     if (_sessionEnded || _liveSession?.isTerminal == true) ...[
                       Card(
                         color: Colors.orangeAccent.withValues(alpha: 0.12),
@@ -687,26 +831,36 @@ class _StudentExamMonitoringScreenState
                             Icon(
                               _sessionEnded
                                   ? Icons.event_busy_rounded
-                                  : (_inRange
-                                        ? Icons.sensors_rounded
-                                        : Icons.sensors_off_rounded),
+                                  : (_terminationMessage != null
+                                        ? Icons.gpp_bad_rounded
+                                        : (_inRange
+                                              ? Icons.sensors_rounded
+                                              : Icons.sensors_off_rounded)),
                               size: 48,
-                              color: _sessionEnded
+                              color:
+                                  _sessionEnded || _terminationMessage != null
                                   ? Colors.orangeAccent
                                   : statusColor,
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              _sessionEnded ? _displayStatusLabel : statusLabel,
+                              _sessionEnded
+                                  ? _displayStatusLabel
+                                  : (_terminationMessage != null
+                                        ? 'Exam terminated'
+                                        : statusLabel),
                               style: TextStyle(
                                 fontSize: 22,
                                 fontWeight: FontWeight.w800,
-                                color: _sessionEnded
+                                color:
+                                    _sessionEnded || _terminationMessage != null
                                     ? Colors.orangeAccent
                                     : statusColor,
                               ),
                             ),
-                            if (_rssi != null && !_sessionEnded) ...[
+                            if (_rssi != null &&
+                                !_sessionEnded &&
+                                _terminationMessage == null) ...[
                               const SizedBox(height: 8),
                               Text(
                                 'RSSI $_rssi (threshold $_rssiThreshold)',
@@ -715,10 +869,11 @@ class _StudentExamMonitoringScreenState
                             ],
                             const SizedBox(height: 8),
                             Text(
-                              'Exam: $_displayStatusLabel • Violations: $_violationCount',
+                              'Exam: $_displayStatusLabel  Violations: $_violationCount',
                               style: ExamUi.bodySecondary(context),
                             ),
-                            if (!_sessionEnded) ...[
+                            if (!_sessionEnded &&
+                                _terminationMessage == null) ...[
                               const SizedBox(height: 4),
                               Text(
                                 'Grace period: ${widget.session.gracePeriodSeconds}s out of range before auto-end',
@@ -731,6 +886,20 @@ class _StudentExamMonitoringScreenState
                       ),
                     ),
                     const SizedBox(height: 16),
+                    if (_attemptStatus == 'in_progress' &&
+                        !_sessionEnded &&
+                        _terminationMessage == null) ...[
+                      FilledButton.icon(
+                        onPressed: _openTakeExam,
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: Text(
+                          _questionCount == null
+                              ? 'Resume exam'
+                              : 'Resume exam ($_questionCount questions)',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (_questionCount != null && _questionCount! > 0) ...[
                       if (_submittedMcq)
                         Card(
@@ -743,13 +912,13 @@ class _StudentExamMonitoringScreenState
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Text(
-                                  'Exam answers submitted. Proximity monitoring continues until the session ends.',
+                                  'Thank you for answering. Please wait for the other students to finish. This session is still being monitored, and you can return to your dashboard after your teacher ends it.',
                                   style: ExamUi.body(context),
                                 ),
                                 if (_submittedAttempt != null) ...[
                                   const SizedBox(height: 8),
                                   Text(
-                                    'Score: ${_submittedAttempt!.percentageScore.toStringAsFixed(1)}% • '
+                                    'Score: ${_submittedAttempt!.percentageScore.toStringAsFixed(1)}%  '
                                     'Time: ${ExamService.formatCompletionTime(_submittedAttempt!.completionSeconds)}',
                                     style: ExamUi.bodySecondary(context),
                                   ),
@@ -760,14 +929,6 @@ class _StudentExamMonitoringScreenState
                                 ],
                               ],
                             ),
-                          ),
-                        )
-                      else if (!_sessionEnded)
-                        FilledButton.icon(
-                          onPressed: _openTakeExam,
-                          icon: const Icon(Icons.edit_note_rounded),
-                          label: Text(
-                            'Answer exam ($_questionCount questions)',
                           ),
                         ),
                       const SizedBox(height: 12),
@@ -827,16 +988,16 @@ class _StudentExamMonitoringScreenState
             _debugRow(
               context,
               'Last detected RSSI',
-              detectedRssi?.toString() ?? '—',
+              detectedRssi?.toString() ?? '-',
             ),
             _debugRow(
               context,
               'Found UUIDs',
               (match?.foundServiceUuids ?? const []).isEmpty
-                  ? '—'
+                  ? '-'
                   : match!.foundServiceUuids.join(', '),
             ),
-            _debugRow(context, 'Found beacon name', match?.beaconName ?? '—'),
+            _debugRow(context, 'Found beacon name', match?.beaconName ?? '-'),
             _debugRow(
               context,
               'UUID matched',
@@ -856,7 +1017,7 @@ class _StudentExamMonitoringScreenState
             _debugRow(
               context,
               'Last seen',
-              _lastSeenInRangeAt?.toIso8601String() ?? '—',
+              _lastSeenInRangeAt?.toIso8601String() ?? '-',
             ),
           ],
         ),
@@ -890,3 +1051,4 @@ class _StudentExamMonitoringScreenState
     );
   }
 }
+

@@ -139,7 +139,8 @@ class BleService {
   BleService.withExamScanResults(
     Stream<List<ScanResult>> results, {
     required DateTime Function() now,
-  }) : _examScanResults = results, _now = now;
+  }) : _examScanResults = results,
+       _now = now;
 
   final Stream<List<ScanResult>>? _examScanResults;
   final DateTime Function() _now;
@@ -158,6 +159,7 @@ class BleService {
 
   StreamSubscription? _resultSub;
   Timer? _restartTimer;
+  Timer? _examGraceTimer;
   _BleScanMode _scanMode = _BleScanMode.none;
 
   String? _targetBeaconUuid;
@@ -169,6 +171,8 @@ class BleService {
   int _examGracePeriodSeconds = 30;
   int _examProximitySmoothingSeconds = AppConfig.examProximitySmoothingSeconds;
   DateTime? _examLastSeenInRangeAt;
+  DateTime? _examInitialSettlingUntil;
+  bool _examHasEnteredRange = false;
   ExamBeaconMatch? _lastExamBeaconMatch;
   int? _examLastDetectedRssi;
   DateTime? _examOutOfRangeSince;
@@ -251,7 +255,7 @@ class BleService {
     return generated;
   }
 
-  // ── PERMISSIONS ──────────────────────────────────────────────────────
+  // �� PERMISSIONS ������������������������������������������������������
   Future<bool> requestPermissions() async {
     if (kIsWeb) return true;
 
@@ -281,7 +285,7 @@ class BleService {
 
       for (final e in results.entries) {
         if (e.value == PermissionStatus.permanentlyDenied) {
-          debugPrint('[BLE] ❌ Permanently denied: ${e.key}');
+          debugPrint('[BLE] ? Permanently denied: ${e.key}');
           debugPrint('[BLE] User must enable in Settings manually');
         }
       }
@@ -370,7 +374,7 @@ class BleService {
 
     final btOn = await isBluetoothOn();
     if (!btOn) {
-      debugPrint('[BLE] ❌ Bluetooth is OFF');
+      debugPrint('[BLE] ? Bluetooth is OFF');
       return {'ERROR: Bluetooth is off': 0};
     }
 
@@ -396,7 +400,7 @@ class BleService {
       );
       debugPrint('[BLE] Scan started successfully');
     } catch (e) {
-      debugPrint('[BLE] ❌ startScan failed: $e');
+      debugPrint('[BLE] ? startScan failed: $e');
       found['ERROR: $e'] = 0;
     }
 
@@ -404,11 +408,11 @@ class BleService {
     await sub.cancel();
     await FlutterBluePlus.stopScan();
 
-    debugPrint('[BLE] === SCAN COMPLETE — found ${found.length} devices ===');
+    debugPrint('[BLE] === SCAN COMPLETE - found ${found.length} devices ===');
     return found;
   }
 
-  // ── Shared continuous proximity scan (attendance + exam) ─────────────────
+  // �� Shared continuous proximity scan (attendance + exam) �����������������
 
   /// Same engine as attendance: continuous scan + periodic restart on Android.
   Future<void> _startContinuousProximityScan({
@@ -421,7 +425,7 @@ class BleService {
 
     final btOn = await isBluetoothOn();
     if (!btOn) {
-      debugPrint('[BLE] ❌ Cannot scan — Bluetooth is off');
+      debugPrint('[BLE] ? Cannot scan - Bluetooth is off');
       return;
     }
 
@@ -436,15 +440,20 @@ class BleService {
       'restart=${AppConfig.scanRestartSeconds}s',
     );
 
-    _runContinuousScan();
+    unawaited(_runContinuousScan());
 
     _restartTimer = Timer.periodic(
       Duration(seconds: AppConfig.scanRestartSeconds),
-      (_) {
+      (_) async {
         if (_isScanning) {
-          debugPrint('[BLE] ♻️  Restarting scan cycle (${_scanMode.name})...');
-          FlutterBluePlus.stopScan();
-          Future.delayed(const Duration(milliseconds: 500), _runContinuousScan);
+          debugPrint('[BLE] ??  Restarting scan cycle (${_scanMode.name})...');
+          try {
+            await FlutterBluePlus.stopScan();
+          } catch (e) {
+            debugPrint('[BLE] stopScan before restart error: $e');
+          }
+          await Future.delayed(const Duration(milliseconds: 500));
+          await _runContinuousScan();
         }
       },
     );
@@ -487,7 +496,7 @@ class BleService {
           bestRssi = sample.rssi;
         }
         debugPrint(
-          '[BLE] ✅ BEACON IN RANGE (${_scanMode.name}) RSSI=${sample.rssi} '
+          '[BLE] ? BEACON IN RANGE (${_scanMode.name}) RSSI=${sample.rssi} '
           'UUID=$_targetBeaconUuid',
         );
       }
@@ -523,6 +532,7 @@ class BleService {
 
     if (signalInRange) {
       _examLastSeenInRangeAt = _now();
+      _examHasEnteredRange = true;
     }
     if (bestRssi != null) {
       _examLastDetectedRssi = bestRssi;
@@ -612,19 +622,24 @@ class BleService {
     return (rssi: rssi);
   }
 
-  void _runContinuousScan() {
-    _resultSub?.cancel();
+  Future<void> _runContinuousScan() async {
+    await _resultSub?.cancel();
+    if (!_isScanning) return;
 
     _resultSub = FlutterBluePlus.onScanResults.listen(
       _onContinuousScanResults,
       onError: (e) => debugPrint('[BLE] Scan result error: $e'),
     );
 
-    FlutterBluePlus.startScan(
-      continuousUpdates: true,
-      androidUsesFineLocation: true,
-      timeout: Duration(seconds: AppConfig.scanRestartSeconds - 1),
-    ).catchError((e) => debugPrint('[BLE] startScan error: $e'));
+    try {
+      await FlutterBluePlus.startScan(
+        continuousUpdates: true,
+        androidUsesFineLocation: true,
+        timeout: Duration(seconds: AppConfig.scanRestartSeconds - 1),
+      );
+    } catch (e) {
+      debugPrint('[BLE] startScan error: $e');
+    }
   }
 
   void _onContinuousScanResults(List<ScanResult> results) {
@@ -645,7 +660,7 @@ class BleService {
     }
   }
 
-  // ── ATTENDANCE PROXIMITY ───────────────────────────────────────────────────
+  // �� ATTENDANCE PROXIMITY ���������������������������������������������������
 
   Future<void> startProximityScanning(
     String beaconUuid, {
@@ -666,7 +681,7 @@ class BleService {
     _stopContinuousProximityScan();
   }
 
-  // ── EXAM BLE (join scan, monitor, teacher beacon) ─────────────────────────
+  // �� EXAM BLE (join scan, monitor, teacher beacon) �������������������������
 
   Timer? _joinScanTimer;
   Completer<JoinProximityResult>? _joinScanCompleter;
@@ -830,7 +845,7 @@ class BleService {
 
         if (match.beaconMatched && inRangeNow) {
           debugPrint(
-            '[BLE] ✅ Join proximity OK RSSI=$detectedRssi UUID=$targetUuid',
+            '[BLE] ? Join proximity OK RSSI=$detectedRssi UUID=$targetUuid',
           );
           finish(true);
           return;
@@ -860,7 +875,7 @@ class BleService {
     return resultFuture;
   }
 
-  // ── EXAM PROXIMITY (continuous scan + 5s smoothing + grace auto-end) ─────
+  // �� EXAM PROXIMITY (continuous scan + 5s smoothing + grace auto-end) �����
 
   Future<void> monitorExamProximity({
     required String expectedBleUuid,
@@ -901,7 +916,7 @@ class BleService {
     final scanResults = _examScanResults;
     final btOn = scanResults != null || await isBluetoothOn();
     if (!btOn) {
-      debugPrint('[BLE] ❌ Exam monitor — Bluetooth is off');
+      debugPrint('[BLE] ? Exam monitor - Bluetooth is off');
       return;
     }
 
@@ -910,6 +925,8 @@ class BleService {
     _examProximitySmoothingSeconds =
         smoothingSeconds ?? AppConfig.examProximitySmoothingSeconds;
     _examLastSeenInRangeAt = null;
+    _examInitialSettlingUntil = null;
+    _examHasEnteredRange = false;
     _examLastDetectedRssi = null;
     _lastExamBeaconMatch = null;
     _examOnReading = onReading;
@@ -944,8 +961,31 @@ class BleService {
       _resultSub = scanResults.listen(_onContinuousScanResults);
     }
 
+    _examInitialSettlingUntil = _now().add(
+      Duration(
+        seconds: _examProximitySmoothingSeconds > 0
+            ? _examProximitySmoothingSeconds * 2
+            : 5,
+      ),
+    );
+    // Some Android BLE stacks emit no scan-result callback when the target
+    // beacon disappears. Drive the grace timer independently of scan events
+    // so a missing beacon still becomes an out-of-range violation.
+    _examGraceTimer?.cancel();
+    _examGraceTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_examMonitoring || _examAutoEndTriggered) return;
+      final lastSeen = _examLastSeenInRangeAt;
+      final inRange =
+          lastSeen != null &&
+          _now().difference(lastSeen).inSeconds <
+              _examProximitySmoothingSeconds;
+      _handleExamGracePeriod(inRange);
+    });
+
     // Emit current state immediately (same as attendance stream consumers expect).
     if (_lastProximity.inRange) {
+      _examHasEnteredRange = true;
+      _examLastSeenInRangeAt = _now();
       final rssi = _lastProximity.rssi ?? (_rssiThreshold - 1);
       _examOnReading?.call(rssi, true);
     }
@@ -955,6 +995,8 @@ class BleService {
     if (!_examMonitoring) return;
     debugPrint('[BLE] Stopping exam proximity monitor');
     _examMonitoring = false;
+    _examGraceTimer?.cancel();
+    _examGraceTimer = null;
     _examOutOfRangeSince = null;
     _examOutOfRangeNotified = false;
     _examAutoEndTriggered = false;
@@ -963,6 +1005,8 @@ class BleService {
     _examOnReturnedInRange = null;
     _examOnAutoEndRequired = null;
     _examLastSeenInRangeAt = null;
+    _examInitialSettlingUntil = null;
+    _examHasEnteredRange = false;
     _examLastDetectedRssi = null;
     _lastExamBeaconMatch = null;
     if (_scanMode == _BleScanMode.exam) {
@@ -970,14 +1014,15 @@ class BleService {
     }
   }
 
-  /// Out-of-range grace timer only — in-range detection matches attendance scan ticks.
+  /// Out-of-range grace timer only - in-range detection matches attendance scan ticks.
   void _handleExamGracePeriod(bool inRange) {
     if (!_examMonitoring || _examAutoEndTriggered) return;
 
     if (inRange) {
+      _examHasEnteredRange = true;
       if (_examOutOfRangeSince != null) {
         debugPrint(
-          '[BLE] Exam: back in range (continuous scan) — grace cleared',
+          '[BLE] Exam: back in range (continuous scan) - grace cleared',
         );
         _examOutOfRangeSince = null;
         _examOutOfRangeNotified = false;
@@ -986,11 +1031,22 @@ class BleService {
       return;
     }
 
+    // A newly opened exam scanner often emits one or more empty/weak scan
+    // batches while Android starts BLE discovery. Joining already required a
+    // proximity check, so do not create an out-of-range incident from startup
+    // noise. Once the student has been confirmed in range, normal loss and
+    // smoothing behavior applies immediately.
+    if (!_examHasEnteredRange &&
+        (_examInitialSettlingUntil == null ||
+            _now().isBefore(_examInitialSettlingUntil!))) {
+      return;
+    }
+
     _examOutOfRangeSince ??= _now();
 
     if (!_examOutOfRangeNotified) {
       _examOutOfRangeNotified = true;
-      debugPrint('[BLE] Exam: out of range (continuous scan) — grace started');
+      debugPrint('[BLE] Exam: out of range (continuous scan) - grace started');
       _examOnOutOfRange?.call();
     }
 
@@ -999,7 +1055,7 @@ class BleService {
         !_examAutoEndTriggered) {
       _examAutoEndTriggered = true;
       debugPrint(
-        '[BLE] Exam: grace (${_examGracePeriodSeconds}s) exceeded — auto-end',
+        '[BLE] Exam: grace (${_examGracePeriodSeconds}s) exceeded - auto-end',
       );
       _examOnAutoEndRequired?.call();
     }
@@ -1013,7 +1069,7 @@ class BleService {
     _proximityDetailCtrl.close();
   }
 
-  // ── TEACHER BEACON ADVERTISING (attendance + exam) ────────────────────
+  // �� TEACHER BEACON ADVERTISING (attendance + exam) ��������������������
 
   Future<void> startExamBeaconAdvertising({
     required String bleUuid,
@@ -1126,3 +1182,4 @@ class BleService {
     debugPrint('[BLE] Teacher beacon stopped');
   }
 }
+
