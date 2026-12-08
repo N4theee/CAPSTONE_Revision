@@ -81,21 +81,23 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           SizedBox(height: math.max(28.0, c.maxHeight * 0.05)),
-                          _GradientBorderRoleCard(
-                            gradient: LandingAuthUi.teacherBorder,
-                            icon: Icons.school_rounded,
-                            title: 'I am a Teacher',
-                            subtitle: 'Login and start attendance sessions',
-                            onTap: () => _openAuth(role: 'teacher'),
-                          ),
-                          const SizedBox(height: 14),
-                          _GradientBorderRoleCard(
-                            gradient: LandingAuthUi.studentBorder,
-                            icon: Icons.person_rounded,
-                            title: 'I am a Student',
-                            subtitle: 'Register/Login and mark attendance',
-                            onTap: () => _openAuth(role: 'student'),
-                          ),
+                          if (!kIsWeb) ...[
+                            _GradientBorderRoleCard(
+                              gradient: LandingAuthUi.teacherBorder,
+                              icon: Icons.school_rounded,
+                              title: 'I am a Teacher',
+                              subtitle: 'Login and start attendance sessions',
+                              onTap: () => _openAuth(role: 'teacher'),
+                            ),
+                            const SizedBox(height: 14),
+                            _GradientBorderRoleCard(
+                              gradient: LandingAuthUi.studentBorder,
+                              icon: Icons.person_rounded,
+                              title: 'I am a Student',
+                              subtitle: 'Register/Login and mark attendance',
+                              onTap: () => _openAuth(role: 'student'),
+                            ),
+                          ],
                           if (kIsWeb) ...[
                             const SizedBox(height: 14),
                             _GradientBorderRoleCard(
